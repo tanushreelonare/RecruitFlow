@@ -63,7 +63,7 @@ function robotRules(text) {
     return matching[0]?.allow??true;
   }};
 }
-async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1000000}){
+async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1000000,headOnly=false}){
   try {
     const response=await fetch(url,{signal,redirect:'manual',headers:{Accept:accept,'User-Agent':UA}});
     if(allowRedirect&&[301,302,303,307,308].includes(response.status)){
@@ -84,8 +84,15 @@ async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1
         const {value,done}=await reader.read();
         if(done)return {text:text+decoder.decode()};
         bytes+=value.length;
-        if(bytes>maxBytes){await reader.cancel();return {};}
         text+=decoder.decode(value,{stream:true});
+        if(headOnly){
+          const end=text.toLowerCase().indexOf('</head>');
+          if(end>=0&&end<maxBytes){await reader.cancel();return {text:text.slice(0,end+7)};}
+        }
+        if(bytes>maxBytes){
+          await reader.cancel();
+          return headOnly?{text:text.slice(0,maxBytes)}:{};
+        }
       }
     }finally{reader.releaseLock();}
   }catch{return {};}
@@ -124,7 +131,8 @@ export async function findCompanyContacts(record,key){
   const company=companies.find(c=>c.name===record.directoryName);
   if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
   return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},'',key,
-    {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company});
+    {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company,
+      sources:record.sources});
 }
 async function publicDns(host,signal) {
   try{
@@ -140,6 +148,26 @@ async function publicDns(host,signal) {
         !(a===192&&(b===168||b===0))&&!(a===100&&b>=64&&b<=127)&&!(a===198&&(b===18||b===19));
     });
   }catch{return false;}
+}
+export async function readPublicHomepage(host,signal) {
+  const allowed=[host];
+  let url='https://'+host+'/';
+  for(let redirects=0;redirects<3;redirects++){
+    const {hostname,origin}=new URL(url);
+    if(!await publicDns(hostname,signal))return null;
+    const robots=await fetchText(origin+'/robots.txt',{signal,accept:'text/plain',maxBytes:128000,allowRedirect:true});
+    const robotsRedirect=robots.redirect&&candidate(robots.redirect,origin,allowed);
+    if(robotsRedirect&&new URL(robotsRedirect).pathname==='/robots.txt'&&new URL(robotsRedirect).origin!==origin){
+      url=new URL(robotsRedirect).origin+'/';
+      continue;
+    }
+    if(typeof robots.text==='string'?!robotRules(robots.text).allows(url):![404,410].includes(robots.status))return null;
+    const result=await fetchText(url,{signal,allowRedirect:true,maxBytes:350000,headOnly:true});
+    if(result.text)return {url,text:result.text};
+    url=result.redirect&&candidate(result.redirect,url,allowed);
+    if(!url)return null;
+  }
+  return null;
 }
 async function crawlCompany(company,role,key,options={}){
   const allowed=[...new Set([hostOf(company.source),...(options.website?[hostOf(options.website)]:[]),...(aliases[company.name]??[])])];
@@ -182,6 +210,9 @@ async function crawlCompany(company,role,key,options={}){
   }
   queue(company.source,origin,30);
   if(options.website)queue(options.website,origin,29);
+  for(const source of options.sources??[]){
+    if(priority.test(new URL(source.url).pathname))queue(source.url,origin,27);
+  }
   for(const c of company.contacts){if(c.source)queue(c.source,origin,28);}
   for(const page of recruitingPages[company.name]??[])queue(page,origin,29);
   queue(origin,origin,22);

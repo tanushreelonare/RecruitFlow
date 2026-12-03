@@ -1,6 +1,6 @@
 import assets from 'site-assets';
 import {discover,findCompanyContacts} from './discovery.js';
-import {findCompanies,getCompany} from './companies.js';
+import {findCompanies,getCompany,isCompanyId} from './companies.js';
 
 const recent = new Map();
 const cacheDuration = 1000 * 60 * 15;
@@ -29,11 +29,11 @@ async function companyLookup(request,env) {
       const stored=current(key);
       if(stored)return json(stored);
       const found=await findCompanies(query);
-      if(!found.partial)remember(key,found);
+      if(found.matches.length)remember(key,found);
       return json(found);
     }
     const id=url.searchParams.get('id')??'';
-    if(!/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id))return json({error:'Choose a company.'},400);
+    if(!isCompanyId(id))return json({error:'Choose a company.'},400);
     const key=JSON.stringify(['company-contacts',id]);
     const stored=url.searchParams.get('refresh')==='1'?null:current(key);
     if(stored)return json(stored);

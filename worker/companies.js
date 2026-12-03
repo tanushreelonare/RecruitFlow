@@ -1,4 +1,15 @@
 import {companies} from '../dist/catalog.js';
+import {parse} from 'parse5';
+import {readPublicHomepage} from './discovery.js';
+
+const verifiedCompanies=[
+  {id:'verified-vetic',name:'Vetic',industry:'Veterinary services',location:'India',website:'https://vetic.in/',
+    description:'Vetic operates a network of pet clinics in India. Its clinics offer veterinary consultations, vaccinations, diagnostic tests, surgery, emergency care, and grooming.',
+    sources:[{label:'Vetic services',url:'https://vetic.in/'},{label:'Clinic locations',url:'https://vetic.in/clinics-locator'},{label:'Careers',url:'https://vetic.in/careers'}]},
+  {id:'verified-digitide',name:'Digitide Solutions',industry:'IT and business process services',location:'India',website:'https://www.digitide.com/',
+    description:'Digitide helps companies run and modernize their operations. It offers AI and data services, IT consulting, and outsourced business processes, with software for HR, payroll, insurance, and customer service.',
+    sources:[{label:'Digitide overview',url:'https://www.digitide.com/about-us/'},{label:'Products and platforms',url:'https://www.digitide.com/products-and-platforms/'},{label:'Careers',url:'https://www.digitide.com/careers/'}]},
+];
 
 const official = {
   'Quantzig': ['Provides analytics consulting, including dashboards and tools that help businesses use their data.'],
@@ -27,6 +38,9 @@ const tokenMatch=(name,query)=>(' '+normalize(name)+' ').includes(' '+normalize(
 const sentence = value => value?.replace(/\s+/g,' ').trim().slice(0,850) ?? '';
 const wiki = title => 'https://en.wikipedia.org/wiki/'+encodeURIComponent(title.replaceAll(' ','_'));
 const wikidata = id => 'https://www.wikidata.org/wiki/'+id;
+const supportedSuffixes=['com','in','co.in','io'];
+const discoveryId=/^website-([a-z0-9][a-z0-9-]{1,47}[a-z0-9])\.(com|in|co\.in|io)$/;
+export const isCompanyId=id=>/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id)||discoveryId.test(id)||verifiedCompanies.some(c=>c.id===id);
 
 async function wikimedia(domain,params,signal) {
   const url=new URL('https://'+domain+'/w/api.php');
@@ -90,8 +104,45 @@ async function entities(ids,signal) {
   return result.entities??{};
 }
 const intro={prop:'pageprops|extracts',exintro:'1',explaintext:'1',exsentences:'2'};
+function officialName(value) {
+  return normalize(value).replace(/\b(?:private|pvt|limited|ltd|inc|llc|plc|gmbh)\b/g,'').replace(/[^a-z0-9]/g,'');
+}
+function metadata(html) {
+  const head=parse(html).childNodes.find(node=>node.tagName==='html')?.childNodes.find(node=>node.tagName==='head');
+  const fields=new Map();
+  for(const node of head?.childNodes??[]){
+    if(node.tagName==='title')fields.set('title',node.childNodes[0]?.value??'');
+    if(node.tagName!=='meta')continue;
+    const attributes=Object.fromEntries(node.attrs.map(attr=>[attr.name,attr.value]));
+    const key=attributes.property||attributes.name;
+    if(key&&attributes.content&&!fields.has(key))fields.set(key,attributes.content);
+  }
+  return fields;
+}
+async function companyFromWebsite(host,slug,signal) {
+  const page=await readPublicHomepage(host,signal).catch(()=>null);
+  if(!page)return null;
+  const fields=metadata(page.text);
+  const names=[fields.get('og:site_name'),fields.get('application-name'),fields.get('title'),fields.get('og:title')]
+    .filter(Boolean).flatMap(name=>name.split(/\s+[|–—-]\s+|\|/));
+  const description=sentence(fields.get('description')||fields.get('og:description'));
+  const title=names.find(name=>officialName(name)===slug)||
+    names.find(name=>normalize(name).split(' ').some((_,index,words)=>officialName(words.slice(0,index+1).join(' '))===slug));
+  if(!title||description.length<30||!/\b(?:services?|solutions?|products?|company|stores?|shop|consulting|platform|clinics?|software|business(?:es)?|technology|group|design|training|manufactur(?:es|ing|er)|team|customers|built|deliver(?:s|ing)?)\b/i.test(description+' '+names.join(' ')))return null;
+  if(/\b(?:domain (?:is )?for sale|buy this domain|parked domain|coming soon|under construction|domain parking)\b/i.test(description+' '+names.join(' ')))return null;
+  return {id:'website-'+host,name:title.trim(),website:page.url,description,
+    sources:[{label:'Company website description',url:page.url}]};
+}
+async function discoverWebsites(query) {
+  const slug=officialName(query);
+  if(!/^[a-z][a-z0-9]{2,48}$/.test(slug))return [];
+  const signal=AbortSignal.timeout(4500);
+  const results=await Promise.all(supportedSuffixes.map(suffix=>companyFromWebsite(slug+'.'+suffix,slug,signal)));
+  return results.filter(Boolean);
+}
 export async function findCompanies(query) {
-  const local=companies.map((c,index)=>tokenMatch(c.name,query)?localCompany(index):null).filter(Boolean);
+  const local=[...verifiedCompanies.filter(c=>tokenMatch(c.name,query)),
+    ...companies.map((c,index)=>tokenMatch(c.name,query)?localCompany(index):null).filter(Boolean)];
   const signal=AbortSignal.timeout(7200);
   const requests=await Promise.allSettled([
     wikimedia('en.wikipedia.org',{action:'query',generator:'search',gsrsearch:'intitle:"'+query.replace(/["\\]/g,' ')+'" company',gsrlimit:'16',...intro},signal),
@@ -109,8 +160,9 @@ export async function findCompanies(query) {
   try{records=await entities(ids,signal);}catch{partial=true;}
   const others=ids.map(id=>fromEntity(records[id]??(byId.has(id)?{id}:null),byId.get(id))).filter(Boolean)
     .sort((a,b)=>Number(normalize(b.name)===normalize(query))-Number(normalize(a.name)===normalize(query))||Number(!!b.website)-Number(!!a.website));
+  const web=local.length||others.some(c=>c.website)?[]:await discoverWebsites(query);
   const seen=new Set();
-  const matches=[...local,...others].filter(item=>{
+  const matches=[...local,...others,...web].filter(item=>{
     const name=normalize(item.name).replace(/\b(?:ltd|inc|llc|plc|oyj|gmbh|limited|corp)\b/g,'').trim();
     const domain=item.website?new URL(item.website).hostname.replace(/^www\./,''):'';
     const key=domain+'|'+name;
@@ -121,7 +173,11 @@ export async function findCompanies(query) {
   return {matches,partial};
 }
 export async function getCompany(id) {
+  const verified=verifiedCompanies.find(company=>company.id===id);
+  if(verified)return verified;
   if(/^directory-\d{1,2}$/.test(id))return localCompany(Number(id.slice(10)));
+  const hostname=id.match(discoveryId);
+  if(hostname)return companyFromWebsite(hostname[1]+'.'+hostname[2],hostname[1],AbortSignal.timeout(4500));
   if(!/^Q[1-9]\d{0,11}$/.test(id))return null;
   const signal=AbortSignal.timeout(7200);
   const entity=(await entities([id],signal))[id];
