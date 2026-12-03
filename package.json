@@ -4,12 +4,15 @@
   "type": "module",
   "scripts": {
     "prepare": "node prepare.mjs",
-    "start": "node serve.mjs"
+    "build": "node build-worker.mjs",
+    "start": "node build-worker.mjs && node serve.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.0",
+    "esbuild": "0.27.3",
     "fflate": "0.8.3",
     "lucide-static": "0.563.0",
+    "parse5": "8.0.0",
     "pdfjs-dist": "5.4.624"
   }
 }

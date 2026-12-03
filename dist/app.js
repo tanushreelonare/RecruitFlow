@@ -1,6 +1,7 @@
 import {roles, exampleText, companies} from './catalog.js';
 import {analyze,matchCompanies} from './matcher.js';
 import {readResume} from './readers.js';
+import {buildContactPanel} from './contact-panel.js';
 const $=id=>document.getElementById(id);
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=name=>'<i aria-hidden="true" data-i="'+name+'"></i>';
@@ -8,11 +9,14 @@ function icons(root=document){root.querySelectorAll('i[data-i]').forEach(i=>{i.s
 const chips=skills=>skills.map(s=>'<span class="chip">'+escape(s)+'</span>').join('');
 const example=analyze(exampleText);
 let profile=example,role='data',sample=true,currentName='',matched=[],revision=0;
+let contactSearch;
 function show(title,markup){
+  contactSearch?.abort();
   $('dialogTitle').textContent=title;$('dialogBody').innerHTML=markup;icons($('dialogBody'));
   if(!$('dialog').open)$('dialog').showModal();
 }
 $('close').onclick=()=>$('dialog').close();
+$('dialog').addEventListener('close',()=>{if(!$('dialog').open)contactSearch?.abort();});
 $('dialog').addEventListener('click',e=>{if(e.target!==$('dialog'))return;const r=$('dialog').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('dialog').close();});
 function render(){
   $('uploadArea').hidden=!sample;$('showSample').hidden=!sample;
@@ -34,26 +38,22 @@ const samples={data:exampleText,software:'Software engineer intern\nBuilt React 
 $('role').onchange=()=>{role=$('role').value;if(sample)profile=analyze(samples[role]);render();};
 $('showSample').onclick=()=>show('Sample résumé','<p>These company matches use the following example. Add your own résumé for a personal match.</p><blockquote class="quote sampletext">'+escape(samples[role])+'</blockquote>');
 function sourceLink(url,text){return '<a class="source" href="'+escape(url)+'" target="_blank" rel="noopener noreferrer">'+icon('external-link')+escape(text)+'</a>';}
+const searchContacts=buildContactPanel({escape,icon,icons,sourceLink});
 function showContacts(index){
   const {company:c,explanation,evidence}=matched[index];
-  let html='<div class="meta">'+escape(c.industry)+' · '+escape(c.location)+'</div><div class="modalgroup"><h3>Why this company fits</h3><p>'+escape(explanation)+'</p>'+(evidence?'<div class="kind">'+(sample?'From the sample résumé':'From your résumé')+'</div><blockquote class="quote">'+escape(short(evidence,250))+'</blockquote>':'')+sourceLink(c.source,'Company career source')+'</div><div class="modalgroup"><h3>Recruiting contacts</h3>';
-  for(const [i,d] of c.contacts.entries()){
-    html+='<section class="contactcard"><div class="kind">'+escape(d.kind)+'</div>'+(d.name?'<h4>'+escape(d.name)+'</h4><div class="meta">'+escape(d.role)+'</div>':'')+(d.email?'<div class="actions"><a class="email" href="mailto:'+escape(d.email)+'">'+escape(d.email)+'</a><button class="iconbtn" data-copy="'+i+'" aria-label="Copy '+escape(d.email)+'">'+icon('copy')+'</button></div>':'<p>No individual work email is listed in this source.</p>')+(d.note?'<p>'+escape(d.note)+'</p>':'')+sourceLink(d.source||c.source,'View contact source')+'</section>';
-  }
-  if(!c.contacts.length)html+='<p>No recruiting email is available from this company’s careers page.</p>';
-  html+='</div><div class="meta" role="status" id="copied"></div>';
-  show(c.name,html);
-  $('dialogBody').querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
-    const addr=c.contacts[Number(b.dataset.copy)].email;
-    try{await navigator.clipboard.writeText(addr);$('copied').textContent='Email address copied.';b.innerHTML=icon('check');icons(b);}
-    catch{$('copied').textContent='Select the email address to copy it, or click it to open your email app.';}
-  });
+  const contacts='<div class="modalgroup contact-group"><h3>People to contact</h3><div id="contactResults"></div></div>';
+  const reason='<div class="modalgroup"><h3>Why this company fits</h3><p>'+escape(explanation)+'</p>'+
+    (evidence?'<div class="kind">'+(sample?'From the sample résumé':'From your résumé')+'</div><blockquote class="quote">'+escape(short(evidence,250))+'</blockquote>':'')+
+    sourceLink(c.source,'Company career source')+'</div>';
+  show(c.name,'<div class="meta">'+escape(c.industry)+' · '+escape(c.location)+'</div>'+contacts+reason);
+  contactSearch=new AbortController();
+  searchContacts($('contactResults'),c,role,contactSearch.signal);
 }
 $('results').onclick=e=>{const b=e.target.closest('[data-company]');if(b)showContacts(Number(b.dataset.company));};
 $('guide').onclick=()=>show('How Role Atlas works',[
   ['file-text','Add your résumé','Choose a text-based PDF, DOCX, or TXT file, or paste its text. Your document is read in this tab and clears when you refresh.'],
   ['compass','Choose a role','Role Atlas finds skills and experience in your text and suggests role families. Companies are ranked by the number of relevant skills that overlap.'],
-  ['contact','Find a recruiting contact','Explore '+companies.length+' curated employers. Each contact links to its employer source. Click a published email to write your own message. Company matches indicate relevant work and do not confirm a vacancy.']
+  ['contact','Find a person to contact','Explore '+companies.length+' employers. View contacts searches public company pages for up to five people with published work emails, starting with recruiters. Each address links to its source.']
 ].map(([i,h,p])=>'<div class="step"><span class="sectionicon">'+icon(i)+'</span><div><h3>'+h+'</h3><p>'+p+'</p></div></div>').join(''));
 function apply(text,name){
   const next=analyze(text);
