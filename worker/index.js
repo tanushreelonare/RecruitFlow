@@ -19,7 +19,7 @@ function sameOrigin(request){
   return !origin||origin==='same-origin'||origin==='none';
 }
 async function companyLookup(request,env) {
-  if(!sameOrigin(request))return json({error:'Open search from Role Atlas.'},403);
+  if(!sameOrigin(request))return json({error:'Open search from RecruitFlow.'},403);
   const url=new URL(request.url);
   try {
     if(url.pathname==='/api/companies'){

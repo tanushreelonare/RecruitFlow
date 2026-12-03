@@ -51,9 +51,9 @@ function showContacts(index){
   searchContacts($('contactResults'),c,role,contactSearch.signal);
 }
 $('results').onclick=e=>{const b=e.target.closest('[data-company]');if(b)showContacts(Number(b.dataset.company));};
-$('guide').onclick=()=>show('How Role Atlas works',[
+$('guide').onclick=()=>show('How RecruitFlow works',[
   ['file-text','Add your résumé','Choose a text-based PDF, DOCX, or TXT file, or paste its text. Your document is read in this tab and clears when you refresh.'],
-  ['compass','Choose a role','Role Atlas finds skills and experience in your text and suggests role families. Companies are ranked by the number of relevant skills that overlap.'],
+  ['compass','Choose a role','RecruitFlow finds skills and experience in your text and suggests role families. Companies are ranked by the number of relevant skills that overlap.'],
   ['contact','Find a person to contact','Explore '+companies.length+' employers. View contacts searches public company pages for up to five people with published work emails, starting with recruiters. Each address links to its source.']
 ].map(([i,h,p])=>'<div class="step"><span class="sectionicon">'+icon(i)+'</span><div><h3>'+h+'</h3><p>'+p+'</p></div></div>').join(''));
 function apply(text,name){

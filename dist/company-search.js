@@ -24,9 +24,16 @@ export function initCompanySearch(helpers) {
 
   async function request(path,params,signal) {
     const response=await fetch('./api/'+path+'?'+new URLSearchParams(params),{signal});
-    if(response.status>=500)throw new Error('The lookup is temporarily unavailable. Try again.');
+    const unavailable='The lookup is temporarily unavailable. Try again.';
+    if(response.status>=500)throw new Error(unavailable);
+    if(!response.headers.get('content-type')?.includes('application/json')){
+      if(response.status===404&&location.hostname==='127.0.0.1'){
+        throw new Error('Company search is unavailable at this address. Open the URL printed by the RecruitFlow launcher.');
+      }
+      throw new Error(unavailable);
+    }
     const data=await response.json();
-    if(!response.ok)throw new Error(data.error||'The lookup is temporarily unavailable. Try again.');
+    if(!response.ok)throw new Error(data.error||unavailable);
     return data;
   }
 
