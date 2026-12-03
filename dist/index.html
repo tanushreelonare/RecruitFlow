@@ -1,13 +1,17 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#211d49"><meta name="description" content="Match your résumé to companies and find recruiting contacts from company career pages.">
+<meta name="theme-color" content="#211d49"><meta name="description" content="Match your résumé to companies or look up a company and its public professional contacts.">
 <title>Role Atlas · Career workspace</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css">
 </head><body>
 <header><div class="navwrap"><a href="./" class="brand" aria-label="Role Atlas home"><span class="brandmark"><i data-i="map"></i></span>Role Atlas</a><div class="navsep"></div><span class="navitem"><i data-i="layout-dashboard"></i>Workspace</span><button id="guide" class="guide"><i data-i="book-open"></i>Quick guide</button></div></header>
 <main>
 <section class="hero"><canvas id="terrain" aria-hidden="true"></canvas><div class="herotext"><div class="herolabel"><i data-i="compass"></i> Career workspace</div><h1>Map your next move<span>.</span></h1><p>Find companies that fit your résumé and the recruiting<br class="wide"> contacts to start a conversation.</p></div></section>
-<div class="workspace">
+<div class="mode-switch" role="group" aria-label="Choose how to find companies">
+<button id="resumeMode" type="button" aria-controls="resumeWorkspace" aria-pressed="true"><i data-i="file-text"></i>Résumé matches</button>
+<button id="companyMode" type="button" aria-controls="companyWorkspace" aria-pressed="false"><i data-i="building-2"></i>Search by company</button>
+</div>
+<div class="workspace" id="resumeWorkspace">
 <section class="resume panel" aria-labelledby="reshead"><div class="sectiontop"><span class="sectionicon"><i data-i="file-text"></i></span><h2 id="reshead">Your résumé</h2></div>
 <p class="intro">Add your résumé to discover your role matches.</p>
 <input type="file" id="file" accept=".pdf,.docx,.txt" hidden>
@@ -20,7 +24,22 @@
 <div class="privacy"><i data-i="lock-keyhole"></i><span>Your résumé stays in your browser.</span></div></section>
 <section class="matches" aria-labelledby="matcheshead"><div class="resultshead"><div class="sectiontop"><span class="sectionicon blue"><i data-i="building-2"></i></span><h2 id="matcheshead">Company matches</h2></div><button class="samplebadge" id="showSample"><span></span>Sample preview</button></div>
 <p id="matchIntro" class="intro"></p><div class="filters"><label for="role"><i data-i="sliders-horizontal"></i>Role focus</label><div class="selectwrap"><select id="role"></select><i data-i="chevron-down"></i></div><span id="count"></span></div><div id="results"></div></section>
-</div></main>
+</div>
+<section id="companyWorkspace" class="company-workspace" aria-labelledby="companySearchHeading" hidden>
+  <form id="companySearchForm" class="panel lookup-form">
+    <div class="sectiontop"><span class="sectionicon"><i data-i="building-2"></i></span><h2 id="companySearchHeading">Search by company</h2></div>
+    <p class="intro">Look up a business and find people you can contact about work.</p>
+    <div class="lookup-inputs">
+      <label for="companyQuery">Company name<input id="companyQuery" name="q" type="search" required minlength="2" maxlength="90" placeholder="e.g. Konecranes or Apple"></label>
+      <label for="companyDepartment">Role or department <span>Optional</span><span class="selectwrap"><select id="companyDepartment" name="role"><option value="">Recruiting and leadership</option></select><i data-i="chevron-down"></i></span></label>
+      <button class="primary" type="submit"><i data-i="file-search"></i>Search</button>
+    </div>
+  </form>
+  <div id="companyStatus" class="lookup-status" role="status"></div>
+  <section id="companyMatches" aria-label="Matching companies" hidden></section>
+  <article id="companyDetails" aria-label="Company overview and contacts" hidden></article>
+</section>
+</main>
 <footer><span class="footerbrand">Role Atlas</span><span>Career workspace</span></footer>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div class="modalhead"><h2 id="dialogTitle"></h2><button id="close" aria-label="Close dialog" class="iconbtn"><i data-i="x"></i></button></div><div id="dialogBody"></div></dialog>
 <script type="module" src="./app.js"></script><script type="module" src="./terrain.js"></script></body></html>

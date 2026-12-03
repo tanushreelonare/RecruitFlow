@@ -14,16 +14,19 @@ const recruitingPages = {
     'https://konecranes.careers/job/chief-project-engineer-mechanics-in-hyvinkaeae-finland-jid-3577',
   ],
 };
-const priority = /career|jobs?|vacanc|recruit|talent|staff|team|people|join-us|work-with|position|karriere|bewerbung|(?:^|\/)about|contact/i;
+const priority = /career|jobs?|vacanc|recruit|talent|staff|team|people|leadership|management|executives|join-us|work-with|position|karriere|bewerbung|(?:^|\/)about|contact/i;
 const contactPriority = /recruit|talent|people|team|karriere|staff/i;
 const ignored = /(?:privacy|data-protection|legal|faq|[#?]apply|imprint|cookie|login|signup|polic|logout|unsubscribe|image|assets|cdn-cgi)/i;
 const UA = 'RoleAtlas/1.0 (+public company contact discovery)';
 const LIMIT = 24;
 const hostOf = url=>new URL(url).hostname.replace(/^www\./,'');
+const careerHost=/^(?:careers?|jobs?|talent|workat)\./i;
 function candidate(value, base, allowed) {
   try {
     const url=new URL(value,base);
-    if(url.protocol!=='https:'||url.username||url.password||url.port||!allowed.includes(hostOf(url.href)))return null;
+    const host=hostOf(url.href);
+    const permitted=allowed.includes(host)||careerHost.test(host)&&allowed.some(root=>host.endsWith('.'+root));
+    if(url.protocol!=='https:'||url.username||url.password||url.port||!permitted)return null;
     url.hash='';
     for(const key of [...url.searchParams.keys()])if(/^utm_|^source$|^ref$/i.test(key))url.searchParams.delete(key);
     return url.href;
@@ -88,7 +91,7 @@ function sitemapUrls(text=''){
   return [...text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map(m=>m[1].replaceAll('&amp;','&'));
 }
 async function webIndex(company,role,key,signal){
-  const title=roles[role][0];
+  const title=roles[role]?.[0]??'human resources';
   const host=hostOf(company.source);
   const queries=[
     'site:'+host+' "'+company.name+'" ("talent acquisition" OR recruiter OR "human resources") email',
@@ -108,14 +111,42 @@ async function webIndex(company,role,key,signal){
 export async function discover(companyName,role,key){
   const company=companies.find(c=>c.name===companyName);
   if(!company||!Object.hasOwn(roles,role)||!company.practices[role])return null;
+  return crawlCompany(company,role,key);
+}
+export async function findCompanyContacts(record,role,key){
+  const company=companies.find(c=>c.name===record.directoryName);
+  if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
+  return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},role,key,
+    {includeProfiles:true,companyName:record.name,dynamic:!company});
+}
+async function publicDns(host,signal) {
+  try{
+    const url=new URL('https://cloudflare-dns.com/dns-query');
+    url.search=new URLSearchParams({name:host,type:'A'});
+    const r=await fetch(url,{signal,headers:{Accept:'application/dns-json'}});
+    if(!r.ok)return false;
+    const records=((await r.json()).Answer??[]).filter(x=>x.type===1);
+    return records.length>0&&records.every(x=>{
+      const [a,b,c,d]=x.data.split('.').map(Number);
+      return [a,b,c,d].every(n=>Number.isInteger(n)&&n>=0&&n<256)&&
+        a>0&&a!==10&&a!==127&&a<224&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&
+        !(a===192&&(b===168||b===0))&&!(a===100&&b>=64&&b<=127)&&!(a===198&&(b===18||b===19));
+    });
+  }catch{return false;}
+}
+async function crawlCompany(company,role,key,options={}){
   const allowed=[hostOf(company.source),...(aliases[company.name]??[])];
   const signal=AbortSignal.timeout(10500);
   const sites=new Map();
   async function readPolicy(url){
-    const options={signal,accept:'text/plain',maxBytes:128000};
-    let result=await fetchText(url,{...options,allowRedirect:true});
+    if(options.dynamic&&!await publicDns(new URL(url).hostname,signal))return {allows:()=>false,sitemaps:[]};
+    const requestOptions={signal,accept:'text/plain',maxBytes:128000};
+    let result=await fetchText(url,{...requestOptions,allowRedirect:true});
     const target=result.redirect&&candidate(result.redirect,url,allowed);
-    if(target&&new URL(target).pathname==='/robots.txt')result=await fetchText(target,options);
+    if(target&&new URL(target).pathname==='/robots.txt'&&
+      (!options.dynamic||new URL(target).hostname===new URL(url).hostname||await publicDns(new URL(target).hostname,signal))){
+      result=await fetchText(target,requestOptions);
+    }
     if(result.status===404||result.status===410)return robotRules('');
     return typeof result.text==='string'?robotRules(result.text):{allows:()=>false,sitemaps:[]};
   }
@@ -132,7 +163,7 @@ export async function discover(companyName,role,key){
     return {...result,url};
   }
   const origin=new URL(company.source).origin;
-  const pages=new Map(),visited=new Set(),named=new Map(),shared=new Map();
+  const pages=new Map(),visited=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
   let checked=0;
   function queue(href,base,rank){
     const url=candidate(href,base,allowed);
@@ -143,7 +174,9 @@ export async function discover(companyName,role,key){
   for(const c of company.contacts){if(c.source)queue(c.source,origin,28);}
   for(const page of recruitingPages[company.name]??[])queue(page,origin,29);
   queue(origin,origin,22);
-  for(const path of ['/careers','/jobs','/team','/about','/contact'])queue(path,origin,8);
+  for(const path of ['/careers/','/jobs/','/team/','/about/','/contact/','/leadership/']){
+    queue(path,origin,options.includeProfiles?21:8);
+  }
   const sitemapSearch=(async()=>{
     const robot=await policy(origin);
     const locations=(robot.sitemaps.length?robot.sitemaps:[origin+'/sitemap.xml']).slice(0,2);
@@ -174,20 +207,25 @@ export async function discover(companyName,role,key){
   for(const contact of company.contacts){
     if(contact.email&&contact.name)add(named,{...contact,source:contact.source??company.source});
     else if(contact.email)add(shared,{...contact,source:contact.source??company.source});
+    else if(contact.name)profiles.set(contact.name.toLowerCase(),{...contact,source:contact.source??company.source});
   }
   async function visit(url){
     const page=await publicPage(url);
     if(typeof page.text!=='string'||!page.text)return;
     checked++;
-    const found=readContacts(page.text,page.url,allowed,role);
+    const found=readContacts(page.text,page.url,allowed,role,options);
     for(const contact of found.named)add(named,contact);
     for(const inbox of found.shared)add(shared,inbox);
+    for(const person of found.profiles){
+      const name=person.name.toLowerCase();
+      if(!profiles.has(name)||person.profile)profiles.set(name,person);
+    }
     for(const link of found.links)if(priority.test(link)){
       queue(link,page.url,contactPriority.test(link)?19:16);
     }
   }
   try{
-    while(visited.size<LIMIT&&!signal.aborted&&named.size<5){
+    while(visited.size<LIMIT&&!signal.aborted&&(options.includeProfiles||named.size<5)){
       if(visited.size===5||!pages.size)await Promise.all([sitemapSearch,indexSearch]);
       const next=[...pages].sort((a,b)=>b[1]-a[1]).slice(0,Math.min(5,LIMIT-visited.size));
       if(!next.length)break;
@@ -198,10 +236,12 @@ export async function discover(companyName,role,key){
   const unique=new Map();
   for(const c of [...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role))){
     const key=c.name.normalize('NFKC').toLowerCase();
-    if(!unique.has(key))unique.set(key,c);
+    if(!unique.has(key))unique.set(key,{...c,profile:profiles.get(key)?.profile});
   }
-  return {people:[...unique.values()].slice(0,5),shared:[...shared.values()].slice(0,3),
-    listed:company.contacts.filter(c=>c.name&&!c.email).map(c=>({...c,source:c.source??company.source})),
+  const listed=[...profiles].filter(([name])=>!unique.has(name)).map(([,person])=>person);
+  const people=options.includeProfiles?[...unique.values(),...listed].sort((a,b)=>
+    scoreContact(b,role)-scoreContact(a,role)||Number(!!b.email)-Number(!!a.email)).slice(0,10):[...unique.values()].slice(0,5);
+  return {people,shared:[...shared.values()].slice(0,3),listed:options.includeProfiles?[]:listed,
     checked,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
 }
 

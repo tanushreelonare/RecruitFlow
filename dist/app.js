@@ -2,6 +2,7 @@ import {roles, exampleText, companies} from './catalog.js';
 import {analyze,matchCompanies} from './matcher.js';
 import {readResume} from './readers.js';
 import {buildContactPanel} from './contact-panel.js';
+import {initCompanySearch} from './company-search.js';
 const $=id=>document.getElementById(id);
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=name=>'<i aria-hidden="true" data-i="'+name+'"></i>';
@@ -78,4 +79,5 @@ const drop=$('drop');
 for(const ev of ['dragenter','dragover','dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragenter'||ev==='dragover');});
 drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
 render();
+initCompanySearch({escape,icon,icons,sourceLink});
 

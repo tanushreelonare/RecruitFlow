@@ -3,7 +3,34 @@ const fallback = company => ({
   shared: company.contacts.filter(c=>c.email&&!c.name),
   listed: company.contacts.filter(c=>c.name&&!c.email),
 });
-export function buildContactPanel({escape,icon,icons,sourceLink}) {
+export function contactRows({escape,icon,icons,sourceLink}) {
+  function card(contact,defaultSource) {
+    const source=contact.source||defaultSource;
+    return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
+      (contact.name?'<h4>'+escape(contact.name)+'</h4><div class="meta">'+escape(contact.role)+'</div>':'')+
+      (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p class="address-unavailable">No published work email</p>')+
+      (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
+      '<div class="contact-source-links">'+(source?sourceLink(source,'View contact source'):'')+
+      (contact.profile?sourceLink(contact.profile,'View professional profile'):'')+'</div></section>';
+  }
+  function bind(target) {
+    icons(target);
+    for(const button of target.querySelectorAll('[data-copy]')){
+      button.onclick=async()=>{
+        const message=target.querySelector('[data-contact-message]');
+        try {
+          await navigator.clipboard.writeText(button.dataset.copy);
+          message.textContent='Email address copied.';
+          button.innerHTML=icon('check');icons(button);
+        }catch{message.textContent='Select the address to copy it, or click it to open your email app.';}
+      };
+    }
+  }
+  return {card,bind};
+}
+export function buildContactPanel(helpers) {
+  const {sourceLink}=helpers;
+  const rows=contactRows(helpers);
   function render(target,company,result,state){
     const {people,shared,listed}=result;
     const status = {
@@ -13,13 +40,7 @@ export function buildContactPanel({escape,icon,icons,sourceLink}) {
         ? (people.length+' named '+(people.length===1?'contact':'contacts')+' · '+result.checked+' public '+(result.checked===1?'page':'pages')+' checked')
         : 'The public pages could not be read. Showing the contact details on file.',
     }[state];
-    function card(contact) {
-      const source=contact.source||company.source;
-      return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
-        (contact.name?'<h4>'+escape(contact.name)+'</h4><div class="meta">'+escape(contact.role)+'</div>':'')+
-        (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p>No individual work email is listed.</p>')+
-        (contact.note?'<p>'+escape(contact.note)+'</p>':'')+sourceLink(source,'View contact source')+'</section>';
-    }
+    const card=contact=>rows.card(contact,company.source);
     target.setAttribute('aria-busy',state==='loading'?'true':'false');
     target.innerHTML='<div class="contact-search"><div role="status">'+status+'</div>'+
       (state!=='loading'?'<button class="link" data-contact-retry>Search again</button>':'')+'</div>'+
@@ -29,17 +50,7 @@ export function buildContactPanel({escape,icon,icons,sourceLink}) {
       (shared.length?'<h4 class="contact-subhead">Shared inboxes</h4>'+shared.map(card).join(''):'')+
       (state!=='loading'&&!people.length&&!shared.length&&!listed.length?sourceLink(company.source,'Visit company careers page'):'')+
       '<div class="meta" role="status" data-contact-message></div>';
-    icons(target);
-    for(const button of target.querySelectorAll('[data-copy]')){
-      button.onclick=async()=>{
-        const message=target.querySelector('[data-contact-message]');
-        try{
-          await navigator.clipboard.writeText(button.dataset.copy);
-          message.textContent='Email address copied.';
-          button.innerHTML=icon('check');icons(button);
-        }catch{message.textContent='Select the address to copy it, or click it to open your email app.';}
-      };
-    }
+    rows.bind(target);
   }
   return function search(target,company,role,signal){
     const stored=fallback(company);
