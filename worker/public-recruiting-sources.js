@@ -86,29 +86,33 @@ export async function searchPublicWeb(company,role,key,signal){
   const name=baseName(company).replace(/["\\]/g,'');
   const area=role?.replace(/["\\]/g,'')??'';
   const queries=[
-    ...(company.source?['site:'+new URL(company.source).hostname+' "'+name+'" (staff OR team OR careers OR email)']:[]),
-    '"'+name+'" '+area+' (careers OR hiring OR recruiter OR "send your resume")',
-    'site:linkedin.com "'+name+'" (recruiting OR "we are hiring" OR "talent acquisition")',
-    'site:instagram.com "'+name+'" (hiring OR jobs OR careers)',
+    {query:'"'+name+'" '+area+' recruiting careers hiring recruiter contact',count:8},
+    {query:'"'+name+'" '+area+' hiring recruiting jobs application contacts',count:8,
+      includeDomains:['linkedin.com','instagram.com']},
   ];
   const results=await Promise.allSettled(queries.map(async query=>{
-    const url=new URL('https://api.search.brave.com/res/v1/web/search');
-    url.search=new URLSearchParams({q:query,count:'8'});
-    const response=await fetch(url,{signal,redirect:'error',headers:{Accept:'application/json','X-Subscription-Token':key}});
+    const response=await fetch('https://api.langsearch.com/v1/web-search',{
+      method:'POST',signal,redirect:'error',
+      headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+key},
+      body:JSON.stringify(query),
+    });
     if(!response.ok)throw new Error('Web index unavailable');
-    return (await response.json()).web?.results??[];
+    const payload=await response.json();
+    const pages=payload.data?.webPages?.value;
+    if(!Array.isArray(pages))throw new Error('Web index returned an invalid response');
+    return pages;
   }));
   const companyKey=nameKey(name);
   const unique=new Map();
   for(const result of results.flatMap(item=>item.value??[])){
     const url=publicUrl(result.url);
-    if(!url||typeof result.title!=='string')continue;
-    const visible=nameKey(result.title+' '+(result.description??''));
+    if(!url||typeof result.name!=='string')continue;
+    const visible=nameKey(result.name+' '+(result.snippet??''));
     if(!companyKey||!(' '+visible+' ').includes(' '+companyKey+' '))continue;
     url.search='';url.hash='';
     const source=/(?:^|\.)linkedin\.com$/i.test(url.hostname)?'LinkedIn':
       /(?:^|\.)instagram\.com$/i.test(url.hostname)?'Instagram':url.hostname.replace(/^www\./,'');
-    unique.set(url.href,{url:url.href,title:result.title.replace(/<[^>]*>/g,'').slice(0,170),platform:source});
+    unique.set(url.href,{url:url.href,title:result.name.replace(/<[^>]*>/g,'').slice(0,170),platform:source});
   }
   const successful=results.filter(result=>result.status==='fulfilled').length;
   return {status:successful===queries.length?'searched':successful?'partial':'unavailable',leads:[...unique.values()].slice(0,12)};

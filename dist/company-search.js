@@ -74,7 +74,7 @@ export function initCompanySearch(helpers) {
           await lookupContacts(matches[index],panels[index],signal);
         }
       }
-      await Promise.all(Array.from({length:Math.min(matches.length,3)},searchNext));
+      await Promise.all(Array.from({length:Math.min(matches.length,2)},searchNext));
     }catch(error){
       if(!signal.aborted)status.textContent=error.message;
     }
@@ -106,10 +106,10 @@ export function initCompanySearch(helpers) {
         unreachable:'The scanner could not connect to the website.',
       }[result.reason]??(company.website?'Public pages could not be checked.':'No official website was available to check for contacts.'));
     const leads=result?.leads??[];
-    const indexStatus=result?.webStatus==='unconfigured'?'Automatic web-index search requires a connected search provider.':
-      result?.webStatus==='unavailable'?'The web-index search was unavailable.':
-      result?.webStatus==='partial'?'The web index returned partial results.':
-      result?.webStatus==='searched'?'Public web-index search completed.':'';
+    const indexStatus=result?.webStatus==='unconfigured'?'Automatic web search requires a connected LangSearch key.':
+      result?.webStatus==='unavailable'?'LangSearch was unavailable.':
+      result?.webStatus==='partial'?'LangSearch returned partial results.':
+      result?.webStatus==='searched'?'Public web search by LangSearch.':'';
     return '<h3 class="lookup-email-count">'+(result?.checked||result?.verifiedExternal?count:'Contact scan incomplete')+'</h3>'+
       '<div class="contact-search"><span role="status">'+report+'</span>'+
       (company.website?'<button class="link" type="button" data-lookup-retry>Search again</button>':'')+'</div>'+

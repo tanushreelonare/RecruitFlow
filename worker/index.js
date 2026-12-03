@@ -39,10 +39,10 @@ async function companyLookup(request,env) {
     if(stored)return json(stored);
     const company=await getCompany(id);
     if(!company)return json({error:'Company record is unavailable.'},404);
-    const contacts=await findCompanyContacts(company,env.BRAVE_SEARCH_API_KEY);
+    const contacts=await findCompanyContacts(company,env.LANGSEARCH_API_KEY);
     if(!contacts.checked&&contacts.reason)console.info('Company contact scan incomplete',id,contacts.reason);
     const result={company,contacts};
-    if(contacts.checked)remember(key,result);
+    if(contacts.checked||contacts.webStatus==='searched')remember(key,result);
     return json(result);
   } catch {
     return json({error:'The company lookup is temporarily unavailable. Try again.'},502);
@@ -60,7 +60,7 @@ async function contactResult(request, env) {
   const cached=recent.get(key);
   if(url.searchParams.get('refresh')!=='1'&&cached&&Date.now()-cached.timestamp<cacheDuration)return Response.json(cached.result,{headers});
   try {
-    const result=await discover(company,role,env.BRAVE_SEARCH_API_KEY);
+    const result=await discover(company,role,env.LANGSEARCH_API_KEY);
     if(!result)return Response.json({error:'This company does not match the selected directory role.'},{status:404,headers});
     if(result.checked>0)remember(key,result);
     return Response.json(result,{headers});
