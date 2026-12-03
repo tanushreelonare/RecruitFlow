@@ -1,6 +1,7 @@
 import {companies,roles} from '../dist/catalog.js';
 import {readContacts,scoreContact} from './contacts.js';
 import {publicJobBoard,readPublishedJobs} from './public-jobs.js';
+import {publishedRecruitingContacts,searchJobFeeds,searchPublicWeb} from './public-recruiting-sources.js';
 
 const aliases = {
   'Arvato Systems': ['arvato-systems.de'],
@@ -101,28 +102,6 @@ async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1
 function sitemapUrls(text=''){
   return [...text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map(m=>m[1].replaceAll('&amp;','&'));
 }
-async function webIndex(company,role,key,signal,allDepartments){
-  const title=roles[role]?.[0]??'human resources';
-  const host=hostOf(company.source);
-  const queries=allDepartments?[
-    'site:'+host+' (staff OR directory OR employees OR team) email',
-    'site:'+host+' (author OR bio OR blog OR engineering) email',
-    'site:'+host+' (recruiter OR careers OR contact) email',
-  ]:[
-    'site:'+host+' "'+company.name+'" ("talent acquisition" OR recruiter OR "human resources") email',
-    'site:'+host+' ("'+title+'" OR team OR leadership) contact email',
-  ];
-  const responses=await Promise.all(queries.map(async q=>{
-    try{
-      const url=new URL('https://api.search.brave.com/res/v1/web/search');
-      url.searchParams.set('q',q);url.searchParams.set('count','12');
-      const r=await fetch(url,{headers:{Accept:'application/json','X-Subscription-Token':key},signal});
-      if(!r.ok)return null;
-      return (await r.json()).web?.results?.map(x=>x.url)??[];
-    }catch{return null;}
-  }));
-  return {urls:responses.flatMap(r=>r??[]),available:responses.some(Boolean)};
-}
 export async function discover(companyName,role,key){
   const company=companies.find(c=>c.name===companyName);
   if(!company||!Object.hasOwn(roles,role)||!company.practices[role])return null;
@@ -130,7 +109,12 @@ export async function discover(companyName,role,key){
 }
 export async function findCompanyContacts(record,key){
   const company=companies.find(c=>c.name===record.directoryName);
-  if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
+  if(!company&&!record.website){
+    const signal=AbortSignal.timeout(6500);
+    const [feed,web]=await Promise.all([searchJobFeeds(record,signal),searchPublicWeb(record,'',key,signal)]);
+    return {people:[],shared:[],listed:[],checked:0,indexSearched:web.status==='searched'||web.status==='partial',
+      platforms:feed.checked,webStatus:web.status,leads:[...feed.jobs.map(({content,...job})=>job),...web.leads]};
+  }
   return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},'',key,
     {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company,
       sources:record.sources,careerHosts:record.careerHosts,
@@ -254,11 +238,19 @@ async function crawlCompany(company,role,key,options={}){
       queue(url,origin,rankSource(url)-4);
     }
   })().catch(()=>{});
-  let indexSearched;
-  const indexSearch=key?webIndex(company,role,key,signal,options.allDepartments).then(result=>{
-    indexSearched=result.available;
-    for(const url of result.urls)queue(url,origin,25);
-  }):Promise.resolve();
+  let web={status:'unconfigured',leads:[]};
+  const jobLinks=[];
+  const indexSearch=searchPublicWeb(company,roles[role]?.[0],key,signal).then(result=>{
+    web=result;
+    for(const lead of web.leads)queue(lead.url,origin,25);
+  });
+  const publicFeeds=searchJobFeeds(company,AbortSignal.timeout(6500)).then(result=>{
+    for(const label of result.checked)platforms.add(label);
+    for(const {content,...job} of result.jobs){
+      jobLinks.push(job);
+      if(content)collect(content,job.url,{publishedJob:true});
+    }
+  });
   function add(map,contact){
     const key=contact.email.toLowerCase();
     const current=map.get(key);
@@ -276,6 +268,8 @@ async function crawlCompany(company,role,key,options={}){
     if(options.allDepartments||!contact.email)continue;
     add(contact.name?named:shared,{...contact,source:contact.source??company.source});
   }
+  const publishedContacts=publishedRecruitingContacts(company);
+  for(const contact of publishedContacts)add(contact.name?named:shared,contact);
   function collect(html,url,extra={}){
     if(checked.has(url))return;
     // Large site builders ship runtime scripts and styling inside the page.
@@ -325,7 +319,7 @@ async function crawlCompany(company,role,key,options={}){
       for(const [url] of next){pages.delete(url);visited.add(url);}
       await Promise.allSettled(next.map(([url])=>visit(url)));
     }
-  }finally{await Promise.allSettled([sitemapSearch,indexSearch,...boardTasks]);}
+  }finally{await Promise.allSettled([sitemapSearch,indexSearch,publicFeeds,...boardTasks]);}
   const unique=new Map();
   for(const c of [...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role))){
     const key=c.name.normalize('NFKC').toLowerCase();
@@ -336,6 +330,8 @@ async function crawlCompany(company,role,key,options={}){
     [...unique.values()].slice(0,5);
   const reason=oversized.size?'too-large':[...failures].sort((a,b)=>b[1]-a[1])[0]?.[0];
   return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,platforms:[...platforms].sort(),
-    checked:checked.size,reason:checked.size?undefined:reason,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
+    checked:checked.size,reason:checked.size?undefined:reason,verifiedExternal:publishedContacts.length,
+    webStatus:web.status,leads:[...jobLinks,...web.leads],
+    indexSearched:web.status==='unconfigured'?null:web.status==='searched'||web.status==='partial',checkedAt:new Date().toISOString()};
 }
 

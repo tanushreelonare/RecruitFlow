@@ -233,7 +233,7 @@ function scopedContacts(doc,pathname,companyName){
   return claimed;
 }
 export function scoreContact(contact, role){
-  return (contact.kind==='Recruiting / HR'||contact.kind==='Recruiter work email'?100:0)+(relevantTitle(role,contact.role)?20:0);
+  return (['Recruiting / HR','Recruiting contact','Recruiter work email'].includes(contact.kind)?100:0)+(relevantTitle(role,contact.role)?20:0);
 }
 export function readContacts(html,url,domains,role,{includeProfiles=false,companyName='',allDepartments=false,publishedJob=false}={}){
   const doc=documents(html);

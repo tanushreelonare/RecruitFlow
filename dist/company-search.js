@@ -90,6 +90,9 @@ export function initCompanySearch(helpers) {
     const naukri='https://www.google.com/search?'+new URLSearchParams({q:'site:naukri.com/recruiters "'+name+'"'});
     const indeed='https://www.indeed.com/jobs?'+new URLSearchParams({q:name});
     const glassdoor='https://www.glassdoor.com/Job/jobs.htm?'+new URLSearchParams({'sc.keyword':name});
+    const web='https://www.google.com/search?'+new URLSearchParams({q:'"'+name+'" (hiring OR recruiter OR "send your resume")'});
+    const linkedinPosts='https://www.google.com/search?'+new URLSearchParams({q:'site:linkedin.com/posts "'+name+'" (hiring OR recruiter)'});
+    const instagram='https://www.google.com/search?'+new URLSearchParams({q:'site:instagram.com "'+name+'" (hiring OR careers OR jobs)'});
     const count=people.length+' public work '+(people.length===1?'email':'emails')+' found';
     const report=!result?'Contact search is temporarily unavailable.':
       result.checked?result.checked+' public '+(result.checked===1?'page':'pages')+' checked':
@@ -102,23 +105,34 @@ export function initCompanySearch(helpers) {
         'robots-unreachable':'The scan could not read the website’s crawler rules.',
         unreachable:'The scanner could not connect to the website.',
       }[result.reason]??(company.website?'Public pages could not be checked.':'No official website was available to check for contacts.'));
-    return '<h3 class="lookup-email-count">'+(result?.checked?count:'Contact scan incomplete')+'</h3>'+
+    const leads=result?.leads??[];
+    const indexStatus=result?.webStatus==='unconfigured'?'Automatic web-index search requires a connected search provider.':
+      result?.webStatus==='unavailable'?'The web-index search was unavailable.':
+      result?.webStatus==='partial'?'The web index returned partial results.':
+      result?.webStatus==='searched'?'Public web-index search completed.':'';
+    return '<h3 class="lookup-email-count">'+(result?.checked||result?.verifiedExternal?count:'Contact scan incomplete')+'</h3>'+
       '<div class="contact-search"><span role="status">'+report+'</span>'+
       (company.website?'<button class="link" type="button" data-lookup-retry>Search again</button>':'')+'</div>'+
       (result?.platforms?.length?'<p class="lookup-muted">Job boards checked: '+escape(result.platforms.join(', '))+'</p>':'')+
+      (result?.verifiedExternal?'<p class="lookup-muted">Includes '+result.verifiedExternal+' sourced '+(result.verifiedExternal===1?'contact':'contacts')+' from previously published hiring posts.</p>':'')+
       (people.length?'<div class="lookup-contact-list">'+people.map(c=>rows.card(c)).join('')+'</div>':'')+
       (personal.length?'<h3 class="contact-subhead">Personal-domain emails published for recruiting</h3>'+personal.map(c=>rows.card(c)).join(''):'')+
       (shared.length?'<h3 class="contact-subhead">Shared company inboxes</h3>'+shared.map(c=>rows.card(c)).join(''):'')+
       (profiles.length?'<details class="lookup-profiles"><summary>'+profiles.length+' professional '+(profiles.length===1?'profile':'profiles')+
         ' without a published email</summary>'+profiles.map(c=>rows.card(c)).join('')+'</details>':'')+
       '<div class="meta" role="status" data-contact-message></div>'+
-      '<div class="lookup-external"><h3>Continue your search</h3><div class="contact-source-links">'+sourceLink(linkedIn,'Search LinkedIn')+
+      (leads.length?'<div class="lookup-external"><h3>Recruiting leads from other sites</h3><ul class="lookup-leads">'+
+        leads.map(lead=>'<li>'+sourceLink(lead.url,lead.platform+' · '+lead.title)+'</li>').join('')+'</ul></div>':'')+
+      '<div class="lookup-external"><h3>Search other sources</h3>'+
+      (indexStatus?'<p class="lookup-muted">'+indexStatus+'</p>':'')+'<div class="contact-source-links">'+sourceLink(web,'Search the web')+
+      sourceLink(linkedIn,'Search LinkedIn people')+sourceLink(linkedinPosts,'Search LinkedIn hiring posts')+
+      sourceLink(instagram,'Search Instagram hiring posts')+
       sourceLink(naukri,'Search for Naukri profiles')+sourceLink(indeed,'Search Indeed jobs')+
       sourceLink(glassdoor,'Search Glassdoor jobs')+'</div></div>';
   }
 
   async function lookupContacts(company,container,signal,refresh=false) {
-    container.innerHTML='<p class="lookup-muted" role="status">Checking public company, careers, and staff pages…</p>';
+    container.innerHTML='<p class="lookup-muted" role="status">Checking employer pages, job boards, and available web sources…</p>';
     container.setAttribute('aria-busy','true');
     let contacts;
     try{

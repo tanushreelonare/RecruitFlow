@@ -12,7 +12,7 @@ export function contactRows({escape,icon,icons,sourceLink}) {
       (contact.emailType==='personal-recruiting'?'<div class="meta">Personal-domain email for recruiting</div>':'')+
       (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p class="address-unavailable">No published work email</p>')+
       (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
-      '<div class="contact-source-links">'+(source?sourceLink(source,'View contact source'):'')+
+      '<div class="contact-source-links">'+(source?sourceLink(source,contact.sourceLabel||'View contact source'):'')+
       (contact.profile?sourceLink(contact.profile,'View professional profile'):'')+'</div></section>';
   }
   function bind(target) {
