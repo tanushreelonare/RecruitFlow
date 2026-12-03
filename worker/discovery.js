@@ -133,7 +133,7 @@ export async function findCompanyContacts(record,key){
   if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
   return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},'',key,
     {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company,
-      sources:record.sources});
+      sources:record.sources,careerHosts:record.careerHosts});
 }
 async function publicDns(host,signal) {
   try{
@@ -171,7 +171,8 @@ export async function readPublicHomepage(host,signal) {
   return null;
 }
 async function crawlCompany(company,role,key,options={}){
-  const allowed=[...new Set([hostOf(company.source),...(options.website?[hostOf(options.website)]:[]),...(aliases[company.name]??[])])];
+  const allowed=[...new Set([hostOf(company.source),...(options.website?[hostOf(options.website)]:[]),...(aliases[company.name]??[]),
+    ...(options.careerHosts??[]).map(host=>host.replace(/^www\./,''))])];
   const pageLimit=options.allDepartments?34:LIMIT;
   const signal=AbortSignal.timeout(options.allDepartments?12500:10500);
   const sites=new Map();
@@ -214,7 +215,7 @@ async function crawlCompany(company,role,key,options={}){
   queue(company.source,origin,30);
   if(options.website)queue(options.website,origin,29);
   for(const source of options.sources??[]){
-    if(priority.test(new URL(source.url).pathname))queue(source.url,origin,27);
+    if(source.label==='Careers'||priority.test(new URL(source.url).pathname))queue(source.url,origin,27);
   }
   for(const c of company.contacts){if(c.source)queue(c.source,origin,28);}
   for(const page of recruitingPages[company.name]??[])queue(page,origin,29);

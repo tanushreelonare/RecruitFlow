@@ -1,6 +1,7 @@
 import {companies} from '../dist/catalog.js';
 import {parse} from 'parse5';
 import {readPublicHomepage} from './discovery.js';
+import {listedEmployers} from './listed-employers.js';
 
 const verifiedCompanies=[
   {id:'verified-vetic',name:'Vetic',industry:'Veterinary services',location:'India',website:'https://vetic.in/',
@@ -35,12 +36,14 @@ const knownWebsites={Q621231:'https://www.thebeatles.com/'};
 const siteHeaders={Accept:'application/json','User-Agent':'RoleAtlas/1.0 (https://roleatlas-career-workspace.luckyfern128.chatgpt.site/)'};
 const normalize = value => value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const tokenMatch=(name,query)=>(' '+normalize(name)+' ').includes(' '+normalize(query)+' ');
+const lookupName=value=>normalize(value).replace(/(?:\s+(?:private|pvt|limited|ltd|inc|llc|llp|plc|gmbh|corporation|corp))+$/,'');
 const sentence = value => value?.replace(/\s+/g,' ').trim().slice(0,850) ?? '';
 const wiki = title => 'https://en.wikipedia.org/wiki/'+encodeURIComponent(title.replaceAll(' ','_'));
 const wikidata = id => 'https://www.wikidata.org/wiki/'+id;
 const supportedSuffixes=['com','in','co.in','io'];
 const discoveryId=/^website-([a-z0-9][a-z0-9-]{1,47}[a-z0-9])\.(com|in|co\.in|io)$/;
-export const isCompanyId=id=>/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id)||discoveryId.test(id)||verifiedCompanies.some(c=>c.id===id);
+export const isCompanyId=id=>/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id)||discoveryId.test(id)||
+  verifiedCompanies.some(c=>c.id===id)||listedEmployers.some(c=>c.id===id);
 
 async function wikimedia(domain,params,signal) {
   const url=new URL('https://'+domain+'/w/api.php');
@@ -141,7 +144,11 @@ async function discoverWebsites(query) {
   return results.filter(Boolean);
 }
 export async function findCompanies(query) {
-  const local=[...verifiedCompanies.filter(c=>tokenMatch(c.name,query)),
+  const queryName=lookupName(query);
+  const exact=listedEmployers.filter(c=>[c.name,...c.aliases].some(name=>lookupName(name)===queryName));
+  if(exact.length)return {matches:exact,partial:false};
+  const local=[...listedEmployers.filter(c=>[c.name,...c.aliases].some(name=>tokenMatch(name,queryName))),
+    ...verifiedCompanies.filter(c=>tokenMatch(c.name,query)),
     ...companies.map((c,index)=>tokenMatch(c.name,query)?localCompany(index):null).filter(Boolean)];
   const signal=AbortSignal.timeout(7200);
   const requests=await Promise.allSettled([
@@ -173,7 +180,7 @@ export async function findCompanies(query) {
   return {matches,partial};
 }
 export async function getCompany(id) {
-  const verified=verifiedCompanies.find(company=>company.id===id);
+  const verified=verifiedCompanies.find(company=>company.id===id)??listedEmployers.find(company=>company.id===id);
   if(verified)return verified;
   if(/^directory-\d{1,2}$/.test(id))return localCompany(Number(id.slice(10)));
   const hostname=id.match(discoveryId);
