@@ -22,6 +22,7 @@ const employeeSources = /(?:people|staff|employee|directory|authors?|contributor
 const ignored = /(?:privacy|data-protection|legal|faq|[#?]apply|imprint|cookie|login|signup|polic|logout|unsubscribe|image|assets|cdn-cgi)/i;
 const UA = 'RoleAtlas/1.0 (+public company contact discovery)';
 const LIMIT = 24;
+const MAX_HTML_BYTES = 4 * 1024 * 1024;
 const hostOf = url=>new URL(url).hostname.replace(/^www\./,'');
 const publicSectionHost=/^(?:careers?|jobs?|talent|workat|blog|newsroom|engineering)\./i;
 function candidate(value, base, allowed) {
@@ -91,7 +92,7 @@ async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1
         }
         if(bytes>maxBytes){
           await reader.cancel();
-          return headOnly?{text:text.slice(0,maxBytes)}:{};
+          return headOnly?{text:text.slice(0,maxBytes)}:{tooLarge:true};
         }
       }
     }finally{reader.releaseLock();}
@@ -193,7 +194,8 @@ async function crawlCompany(company,role,key,options={}){
   }
   async function publicPage(url,accept='text/html',redirects=2) {
     if(!(await policy(url)).allows(url))return {};
-    const result=await fetchText(url,{signal,accept,allowRedirect:redirects>0});
+    const result=await fetchText(url,{signal,accept,allowRedirect:redirects>0,
+      maxBytes:accept==='text/html'?MAX_HTML_BYTES:1000000});
     const next=result.redirect&&candidate(result.redirect,url,allowed);
     if(next&&next!==url)return publicPage(next,accept,redirects-1);
     return {...result,url};
@@ -201,6 +203,7 @@ async function crawlCompany(company,role,key,options={}){
   const origin=new URL(company.source).origin;
   const pages=new Map(),visited=new Set(),checked=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
   const boards=new Set(),boardTasks=[],platforms=new Set();
+  const oversized=new Set();
   const matchesSource=url=>priority.test(url)||options.allDepartments&&editorial.test(url);
   const rankSource=url=>options.allDepartments&&employeeSources.test(url)?23:contactPriority.test(url)?19:16;
   function queue(href,base,rank){
@@ -264,7 +267,11 @@ async function crawlCompany(company,role,key,options={}){
   }
   function collect(html,url,extra={}){
     if(checked.has(url))return;
-    const found=readContacts(html,url,allowed,role,{...options,...extra});
+    // Large site builders ship runtime scripts and styling inside the page.
+    // Keep structured person data, which the contact parser uses.
+    const markup=html.length>1000000?html.replace(/<(script|style)\b([^>]*)>[\s\S]*?<\/\1\s*>/gi,(element,tag,attributes)=>
+      tag.toLowerCase()==='script'&&/\btype\s*=\s*["']?application\/ld\+json\b/i.test(attributes)?element:''):html;
+    const found=readContacts(markup,url,allowed,role,{...options,...extra});
     checked.add(url);
     for(const contact of found.named)add(named,contact);
     for(const inbox of found.shared)add(shared,inbox);
@@ -286,6 +293,7 @@ async function crawlCompany(company,role,key,options={}){
   async function visit(url){
     const page=await publicPage(url);
     if(page.redirect)checkBoard(page.redirect,page.url);
+    if(page.tooLarge)oversized.add(page.url);
     if(typeof page.text!=='string'||!page.text)return;
     const found=collect(page.text,page.url);
     for(const link of found?.links??[]){
@@ -311,6 +319,6 @@ async function crawlCompany(company,role,key,options={}){
   const people=options.allDepartments?[...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role)||a.name.localeCompare(b.name)):
     [...unique.values()].slice(0,5);
   return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,platforms:[...platforms].sort(),
-    checked:checked.size,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
+    checked:checked.size,oversized:oversized.size,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
 }
 

@@ -93,6 +93,7 @@ export function initCompanySearch(helpers) {
     const count=people.length+' public work '+(people.length===1?'email':'emails')+' found';
     const report=!result?'Contact search is temporarily unavailable.':
       result.checked?result.checked+' public '+(result.checked===1?'page':'pages')+' checked':
+      result.oversized?'Public pages exceeded the scan’s size limit.':
       company.website?'Public pages could not be checked.':'No official website was available to check for contacts.';
     return '<h3 class="lookup-email-count">'+(result?count:'Public work emails')+'</h3>'+
       '<div class="contact-search"><span role="status">'+report+'</span>'+
