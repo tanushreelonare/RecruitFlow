@@ -93,9 +93,16 @@ export function initCompanySearch(helpers) {
     const count=people.length+' public work '+(people.length===1?'email':'emails')+' found';
     const report=!result?'Contact search is temporarily unavailable.':
       result.checked?result.checked+' public '+(result.checked===1?'page':'pages')+' checked':
-      result.oversized?'Public pages exceeded the scan’s size limit.':
-      company.website?'Public pages could not be checked.':'No official website was available to check for contacts.';
-    return '<h3 class="lookup-email-count">'+(result?count:'Public work emails')+'</h3>'+
+      ({
+        'too-large':'Public pages exceeded the scan’s size limit.',
+        dns:'The scan could not verify the company website’s public address.',
+        'access-denied':'The website refused access to the scanner.',
+        'rate-limited':'The website limited automated requests. Try again later.',
+        'robots-blocked':'The website’s crawler rules disallow these pages.',
+        'robots-unreachable':'The scan could not read the website’s crawler rules.',
+        unreachable:'The scanner could not connect to the website.',
+      }[result.reason]??(company.website?'Public pages could not be checked.':'No official website was available to check for contacts.'));
+    return '<h3 class="lookup-email-count">'+(result?.checked?count:'Contact scan incomplete')+'</h3>'+
       '<div class="contact-search"><span role="status">'+report+'</span>'+
       (company.website?'<button class="link" type="button" data-lookup-retry>Search again</button>':'')+'</div>'+
       (result?.platforms?.length?'<p class="lookup-muted">Job boards checked: '+escape(result.platforms.join(', '))+'</p>':'')+

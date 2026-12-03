@@ -40,6 +40,7 @@ async function companyLookup(request,env) {
     const company=await getCompany(id);
     if(!company)return json({error:'Company record is unavailable.'},404);
     const contacts=await findCompanyContacts(company,env.BRAVE_SEARCH_API_KEY);
+    if(!contacts.checked&&contacts.reason)console.info('Company contact scan incomplete',id,contacts.reason);
     const result={company,contacts};
     if(contacts.checked)remember(key,result);
     return json(result);

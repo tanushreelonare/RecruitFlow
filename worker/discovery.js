@@ -96,7 +96,7 @@ async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1
         }
       }
     }finally{reader.releaseLock();}
-  }catch{return {};}
+  }catch{return {unreachable:true};}
 }
 function sitemapUrls(text=''){
   return [...text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map(m=>m[1].replaceAll('&amp;','&'));
@@ -133,7 +133,8 @@ export async function findCompanyContacts(record,key){
   if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
   return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},'',key,
     {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company,
-      sources:record.sources,careerHosts:record.careerHosts});
+      sources:record.sources,careerHosts:record.careerHosts,
+      trustedHosts:record.id?.startsWith('employer-')?[hostOf(record.website),...(record.careerHosts??[])]:[]});
 }
 async function publicDns(host,signal) {
   try{
@@ -176,17 +177,24 @@ async function crawlCompany(company,role,key,options={}){
   const pageLimit=options.allDepartments?34:LIMIT;
   const signal=AbortSignal.timeout(options.allDepartments?12500:10500);
   const sites=new Map();
+  const trustedHosts=new Set((options.trustedHosts??[]).map(host=>host.replace(/^www\./,'')));
+  const requiresDns=url=>options.dynamic&&!trustedHosts.has(hostOf(url));
+  const unavailable=reason=>({allows:()=>false,sitemaps:[],reason});
   async function readPolicy(url){
-    if(options.dynamic&&!await publicDns(new URL(url).hostname,signal))return {allows:()=>false,sitemaps:[]};
+    if(requiresDns(url)&&!await publicDns(new URL(url).hostname,signal))return unavailable('dns');
     const requestOptions={signal,accept:'text/plain',maxBytes:128000};
     let result=await fetchText(url,{...requestOptions,allowRedirect:true});
     const target=result.redirect&&candidate(result.redirect,url,allowed);
     if(target&&new URL(target).pathname==='/robots.txt'&&
-      (!options.dynamic||new URL(target).hostname===new URL(url).hostname||await publicDns(new URL(target).hostname,signal))){
+      (!requiresDns(target)||new URL(target).hostname===new URL(url).hostname||await publicDns(new URL(target).hostname,signal))){
       result=await fetchText(target,requestOptions);
     }
-    if(result.status===404||result.status===410)return robotRules('');
-    return typeof result.text==='string'?robotRules(result.text):{allows:()=>false,sitemaps:[]};
+    // RFC 9309 treats an unavailable robots file as distinct from a
+    // restriction on a page. Keep the conservative rule for discovered hosts.
+    if(result.status===404||result.status===410||result.status===403&&trustedHosts.has(hostOf(url)))return robotRules('');
+    if(typeof result.text==='string')return robotRules(result.text);
+    if(result.status===429)return unavailable('rate-limited');
+    return unavailable(result.status===401||result.status===403?'access-denied':'robots-unreachable');
   }
   function policy(url){
     const origin=new URL(url).origin;
@@ -194,7 +202,8 @@ async function crawlCompany(company,role,key,options={}){
     return sites.get(origin);
   }
   async function publicPage(url,accept='text/html',redirects=2) {
-    if(!(await policy(url)).allows(url))return {};
+    const rules=await policy(url);
+    if(!rules.allows(url))return {url,reason:rules.reason??'robots-blocked'};
     const result=await fetchText(url,{signal,accept,allowRedirect:redirects>0,
       maxBytes:accept==='text/html'?MAX_HTML_BYTES:1000000});
     const next=result.redirect&&candidate(result.redirect,url,allowed);
@@ -205,6 +214,7 @@ async function crawlCompany(company,role,key,options={}){
   const pages=new Map(),visited=new Set(),checked=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
   const boards=new Set(),boardTasks=[],platforms=new Set();
   const oversized=new Set();
+  const failures=new Map();
   const matchesSource=url=>priority.test(url)||options.allDepartments&&editorial.test(url);
   const rankSource=url=>options.allDepartments&&employeeSources.test(url)?23:contactPriority.test(url)?19:16;
   function queue(href,base,rank){
@@ -295,7 +305,12 @@ async function crawlCompany(company,role,key,options={}){
     const page=await publicPage(url);
     if(page.redirect)checkBoard(page.redirect,page.url);
     if(page.tooLarge)oversized.add(page.url);
-    if(typeof page.text!=='string'||!page.text)return;
+    if(typeof page.text!=='string'||!page.text){
+      const reason=page.reason??(page.status===401||page.status===403?'access-denied':page.status===429?'rate-limited':
+        page.unreachable?'unreachable':null);
+      if(reason)failures.set(reason,(failures.get(reason)??0)+1);
+      return;
+    }
     const found=collect(page.text,page.url);
     for(const link of found?.links??[]){
       if(matchesSource(link))queue(link,page.url,rankSource(link));
@@ -319,7 +334,8 @@ async function crawlCompany(company,role,key,options={}){
   const listed=[...profiles].filter(([name])=>!unique.has(name)).map(([,person])=>person);
   const people=options.allDepartments?[...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role)||a.name.localeCompare(b.name)):
     [...unique.values()].slice(0,5);
+  const reason=oversized.size?'too-large':[...failures].sort((a,b)=>b[1]-a[1])[0]?.[0];
   return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,platforms:[...platforms].sort(),
-    checked:checked.size,oversized:oversized.size,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
+    checked:checked.size,reason:checked.size?undefined:reason,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
 }
 
