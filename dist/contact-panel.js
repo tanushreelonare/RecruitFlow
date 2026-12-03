@@ -9,6 +9,7 @@ export function contactRows({escape,icon,icons,sourceLink}) {
     return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
       (contact.name?'<h4>'+escape(contact.name)+'</h4>':'')+
       (contact.role||contact.department?'<div class="meta">'+escape([contact.role,contact.department].filter(Boolean).join(' · '))+'</div>':'')+
+      (contact.emailType==='personal-recruiting'?'<div class="meta">Personal-domain email for recruiting</div>':'')+
       (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p class="address-unavailable">No published work email</p>')+
       (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
       '<div class="contact-source-links">'+(source?sourceLink(source,'View contact source'):'')+
@@ -46,7 +47,7 @@ export function buildContactPanel(helpers) {
     target.innerHTML='<div class="contact-search"><div role="status">'+status+'</div>'+
       (state!=='loading'?'<button class="link" data-contact-retry>Search again</button>':'')+'</div>'+
       (state==='done'&&result.indexSearched===false?'<p>The web index was unavailable. Company pages were searched directly.</p>':'')+
-      (people.length?people.map(card).join(''):state==='done'&&result.checked?'<p>No named contacts with a public work email were found in the pages checked.</p>':'')+
+      (people.length?people.map(card).join(''):state==='done'&&result.checked?'<p>No named contacts with a published email were found in the pages checked.</p>':'')+
       (listed.length?'<h4 class="contact-subhead">Recruiters listed without a direct email</h4>'+listed.map(card).join(''):'')+
       (shared.length?'<h4 class="contact-subhead">Shared inboxes</h4>'+shared.map(card).join(''):'')+
       (state!=='loading'&&!people.length&&!shared.length&&!listed.length?sourceLink(company.source,'Visit company careers page'):'')+

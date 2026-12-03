@@ -81,12 +81,15 @@ export function initCompanySearch(helpers) {
   };
 
   function contactMarkup(company,result) {
-    const people=result?.people??[];
+    const people=(result?.people??[]).filter(contact=>contact.emailType!=='personal-recruiting');
+    const personal=(result?.people??[]).filter(contact=>contact.emailType==='personal-recruiting');
     const shared=result?.shared??[];
     const profiles=result?.listed??[];
     const name=company.name.replace(/["()]/g,' ');
     const linkedIn='https://www.linkedin.com/search/results/people/?'+new URLSearchParams({keywords:name});
     const naukri='https://www.google.com/search?'+new URLSearchParams({q:'site:naukri.com/recruiters "'+name+'"'});
+    const indeed='https://www.indeed.com/jobs?'+new URLSearchParams({q:name});
+    const glassdoor='https://www.glassdoor.com/Job/jobs.htm?'+new URLSearchParams({'sc.keyword':name});
     const count=people.length+' public work '+(people.length===1?'email':'emails')+' found';
     const report=!result?'Contact search is temporarily unavailable.':
       result.checked?result.checked+' public '+(result.checked===1?'page':'pages')+' checked':
@@ -94,13 +97,16 @@ export function initCompanySearch(helpers) {
     return '<h3 class="lookup-email-count">'+(result?count:'Public work emails')+'</h3>'+
       '<div class="contact-search"><span role="status">'+report+'</span>'+
       (company.website?'<button class="link" type="button" data-lookup-retry>Search again</button>':'')+'</div>'+
+      (result?.platforms?.length?'<p class="lookup-muted">Job boards checked: '+escape(result.platforms.join(', '))+'</p>':'')+
       (people.length?'<div class="lookup-contact-list">'+people.map(c=>rows.card(c)).join('')+'</div>':'')+
+      (personal.length?'<h3 class="contact-subhead">Personal-domain emails published for recruiting</h3>'+personal.map(c=>rows.card(c)).join(''):'')+
       (shared.length?'<h3 class="contact-subhead">Shared company inboxes</h3>'+shared.map(c=>rows.card(c)).join(''):'')+
       (profiles.length?'<details class="lookup-profiles"><summary>'+profiles.length+' professional '+(profiles.length===1?'profile':'profiles')+
         ' without a published email</summary>'+profiles.map(c=>rows.card(c)).join('')+'</details>':'')+
       '<div class="meta" role="status" data-contact-message></div>'+
       '<div class="lookup-external"><h3>Continue your search</h3><div class="contact-source-links">'+sourceLink(linkedIn,'Search LinkedIn')+
-      sourceLink(naukri,'Search for Naukri profiles')+'</div></div>';
+      sourceLink(naukri,'Search for Naukri profiles')+sourceLink(indeed,'Search Indeed jobs')+
+      sourceLink(glassdoor,'Search Glassdoor jobs')+'</div></div>';
   }
 
   async function lookupContacts(company,container,signal,refresh=false) {

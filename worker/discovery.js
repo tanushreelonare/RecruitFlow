@@ -200,7 +200,7 @@ async function crawlCompany(company,role,key,options={}){
   }
   const origin=new URL(company.source).origin;
   const pages=new Map(),visited=new Set(),checked=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
-  const boards=new Map(),boardTasks=[];
+  const boards=new Set(),boardTasks=[],platforms=new Set();
   const matchesSource=url=>priority.test(url)||options.allDepartments&&editorial.test(url);
   const rankSource=url=>options.allDepartments&&employeeSources.test(url)?23:contactPriority.test(url)?19:16;
   function queue(href,base,rank){
@@ -274,19 +274,23 @@ async function crawlCompany(company,role,key,options={}){
     }
     return found;
   }
+  function checkBoard(link,source){
+    const board=publicJobBoard(link,source);
+    if(!board||boards.has(board.api)||boards.size>=4)return;
+    boards.add(board.api);
+    boardTasks.push(readPublishedJobs(board,signal).then(jobs=>{
+      if(jobs.length)platforms.add(board.label);
+      for(const job of jobs)collect(job.content,job.url,{publishedJob:true});
+    }).catch(()=>{}));
+  }
   async function visit(url){
     const page=await publicPage(url);
+    if(page.redirect)checkBoard(page.redirect,page.url);
     if(typeof page.text!=='string'||!page.text)return;
     const found=collect(page.text,page.url);
     for(const link of found?.links??[]){
       if(matchesSource(link))queue(link,page.url,rankSource(link));
-      const board=options.allDepartments&&publicJobBoard(link,page.url);
-      if(board&&!boards.has(board.api)&&boards.size<2){
-        boards.set(board.api,board);
-        boardTasks.push(readPublishedJobs(board,signal).then(jobs=>{
-          for(const job of jobs)collect(job.content,job.url,{publishedJob:true});
-        }).catch(()=>{}));
-      }
+      checkBoard(link,page.url);
     }
   }
   try{
@@ -306,7 +310,7 @@ async function crawlCompany(company,role,key,options={}){
   const listed=[...profiles].filter(([name])=>!unique.has(name)).map(([,person])=>person);
   const people=options.allDepartments?[...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role)||a.name.localeCompare(b.name)):
     [...unique.values()].slice(0,5);
-  return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,
+  return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,platforms:[...platforms].sort(),
     checked:checked.size,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
 }
 

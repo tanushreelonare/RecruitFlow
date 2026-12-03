@@ -14,8 +14,9 @@ const normal = text => text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,''
 const tokens = text => normal(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const label = (node, key) => node.attrs?.find(a=>a.name===key)?.value;
 const personPage = /\/(?:[^/]+-)?(?:people|our-people|our-team|team|staff(?:-directory)?|employee(?:s|-directory)|directory|personnel|leadership|management|recruiters|executives|(?:our-)?authors?|contributors?|bios?|profiles?)(?:[/.]|$)/i;
-const former = /\b(?:former(?:ly)? (?:employee|staff|member|engineer|director|manager|editor|CEO|CTO|at|of|worked)|previously (?:worked|with|at)|no longer (?:works|with|at)|left the company)\b/i;
+const former = /\b(?:former(?:ly)? (?:employee|staff|member|engineer|director|manager|editor|recruiter|HR|talent acquisition|CEO|CTO|at|of|worked)|previously (?:worked|with|at)|no longer (?:works|with|at)|left the company)\b/i;
 const emailAddress = new RegExp('^(?:'+emailPattern.source+')$','i');
+const personalDomains=new Set(['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','yahoo.com','yahoo.co.in','icloud.com','me.com','proton.me','protonmail.com']);
 const leadership = /\b(?:co-founder|founder|(?:executive |board )chair(?:person)?|chief [a-z ]{2,30} officer|CEO|CTO|CFO|COO|(?:senior |executive )?vice president(?:[, ]+(?:of )?[a-z][a-z& -]{2,38})?|(?:head|director|lead|manager) of [a-z][a-z& -]{2,44})\b/i;
 const personTitle = new RegExp(titles.source+'|'+leadership.source+'|'+departmentTitle.source,'i');
 const isName = value => value.length<=85 && /^(?:\p{Lu}[\p{L}\p{M}'’.-]{1,30})(?:\s+\p{Lu}[\p{L}\p{M}'’.-]{1,30}){1,4}$/u.test(value);
@@ -92,6 +93,10 @@ function documents(html) {
     if(/\b(?:author|staff|employee|member|person|contributor|profile)[-_]name\b/i.test(label(node,'class')??'')||
       label(node,'itemprop')==='name'||label(node,'rel')==='author'||['th','strong','b'].includes(node.tagName))nameNodes.push(node);
     if(node.nodeName==='#text'){chunks.push(node.value);return;}
+    if(node.tagName==='iframe'){
+      const src=label(node,'src');
+      if(src)links.push(src);
+    }
     if(node.tagName==='a') {
       const href=label(node,'href');
       const address=mailtoAddress(node);
@@ -260,6 +265,24 @@ export function readContacts(html,url,domains,role,{includeProfiles=false,compan
     const [local,domain]=email.toLowerCase().split('@');
     return domains.some(host=>domain===host||domain.endsWith('.'+host))&&!/^(?:example|test|noreply|no-reply|your[._-]?(?:name|email))$/i.test(local);
   }
+  function saveRecruitingAddress(email,local,index){
+    if(sharedLocal.test(local)||otherInbox.test(local)||excluded.has(email)||/\b(?:example|sample|test|yourname|youremail)\b/i.test(local))return;
+    const start=Math.max(doc.text.lastIndexOf('\n',index-1)+1,index-200);
+    const end=doc.text.indexOf('\n',index);
+    const line=doc.text.slice(start,end<0?undefined:end);
+    const offset=index-start;
+    const recruitingUse=/\b(?:apply|applications?|job (?:inquir(?:y|ies)|enquir(?:y|ies)|questions?)|questions? about (?:this |the )?(?:role|position|recruitment)|recruit(?:er|ing|ment) (?:questions?|inquir(?:y|ies)|enquir(?:y|ies)|contact))\b/i;
+    if(!recruitingUse.test(line)||!/\b(?:contact|e-?mail|reach out|write to|send)\b/i.test(line)||
+       /\b(?:example|sample|candidate(?:'s)? email|privacy|personal use only|whistleblow(?:er|ing)|scam|fraud)\b/i.test(line)||former.test(line))return;
+    const paired=line.slice(0,offset).match(/(?:\b(?:[Cc]ontact|[Rr]each out to|[Ee]mail|[Ww]rite to)\s+|\b(?:[Rr]ecruiter|[Rr]ecruiting contact|HR contact)\s*:\s*)([\p{Lu}][\p{L}'’-]+(?:\s+[\p{Lu}][\p{L}'’-]+){1,3})(?=\s*[,(:–—]|\s+(?:at|via)\s)/u)?.[1];
+    const match=correspondingName(line,local,offset);
+    const name=match&&Math.abs(match.index-offset)<=135?match.value:paired;
+    if(!name||personTitle.test(name)||recruiting.test(name)||/\b(?:team|department|careers|company|office)\b/i.test(name)||!isName(name))return;
+    const title=line.match(personTitle)?.[0];
+    if(!jobPage&&!recruiting.test(line)&&!/\/(?:careers?|jobs?|vacanc)/i.test(pathname))return;
+    named.set(email,{email,name,role:title,kind:'Recruiting / HR',emailType:'personal-recruiting',source:url,
+      note:'This address was published for job inquiries or applications.'});
+  }
   function saveProfile(name,title,profile) {
     if(!includeProfiles||!isName(name)||!suitable(role,title)||blockedPurpose.test(title))return;
     const key=name.toLowerCase();
@@ -320,8 +343,12 @@ export function readContacts(html,url,domains,role,{includeProfiles=false,compan
   }
   for(const hit of doc.text.matchAll(emailPattern)){
     const email=hit[0].toLowerCase();
-    if(!isWorkEmail(email)||named.has(email))continue;
-    const local=email.split('@')[0];
+    if(named.has(email))continue;
+    const [local,domain]=email.split('@');
+    if(!isWorkEmail(email)){
+      if(emailAddress.test(email)&&email.length<=180&&personalDomains.has(domain))saveRecruitingAddress(email,local,hit.index);
+      continue;
+    }
     const start=Math.max(0,hit.index-220), offset=hit.index-start;
     const around=doc.text.slice(start,hit.index+email.length+150);
     if(sharedLocal.test(local)){
