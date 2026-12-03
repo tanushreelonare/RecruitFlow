@@ -17,7 +17,7 @@ dialog{border:1px solid #dedce7;border-radius:15px;max-width:min(560px,94vw);wid
 .mode-switch button[aria-pressed=true]{color:#4e3d99;background:#ede8fa}
 .mode-switch button:hover{color:#4e3d99;background:#f3eff9}
 .workspace{margin-top:21px}.company-workspace{margin-top:21px}
-.lookup-form .intro{margin-bottom:17px}.lookup-inputs{display:grid;grid-template-columns:minmax(185px,1fr) minmax(200px,.7fr) auto;gap:14px;align-items:end}
+.lookup-form .intro{margin-bottom:17px}.lookup-inputs{display:grid;grid-template-columns:minmax(160px,1fr) auto;gap:14px;align-items:end;max-width:660px}
 .lookup-inputs label{min-width:0;display:grid;gap:6px;font-size:.86rem;font-weight:650;position:relative}
 .lookup-inputs label>span:first-child{position:absolute;top:0;right:0;font-weight:450;color:var(--muted);font-size:.78rem}
 .lookup-inputs input,.lookup-inputs select{font:inherit;min-height:42px;color:#302b45;border:1px solid #d7d8e2;border-radius:8px;width:100%;padding:9px 11px;background:#fff}
@@ -32,5 +32,6 @@ dialog{border:1px solid #dedce7;border-radius:15px;max-width:min(560px,94vw);wid
 .contact-source-links{display:flex;flex-wrap:wrap;gap:4px 15px}.contact-source-links .source{overflow-wrap:anywhere}
 .contactcard p,.lookup-muted{font-size:.9rem;line-height:1.5;margin:9px 0;color:var(--muted)}
 .lookup-external{border-top:1px solid var(--border);margin-top:15px;padding-top:14px}.lookup-external h3{font-size:.91rem}
+.company-groups{display:grid;gap:16px;margin-top:18px}.lookup-status:not(:empty)+.company-groups{margin-top:0}.lookup-company .lookup-details{margin-top:0;gap:24px}.lookup-website{margin-top:9px}.lookup-email-count{letter-spacing:-.02em}.lookup-profiles{margin-top:15px;font-size:.88rem}.lookup-profiles summary{font-weight:600;color:var(--purple);cursor:pointer}.lookup-contact-list{display:grid;gap:8px}.lookup-contact-list .contactcard{margin:0}
 @media(max-width:720px){.lookup-inputs,.lookup-details{grid-template-columns:1fr}.lookup-inputs .primary{justify-self:start}.lookup-details{gap:12px}.mode-switch{margin-top:17px}.workspace,.company-workspace{margin-top:15px}}
 

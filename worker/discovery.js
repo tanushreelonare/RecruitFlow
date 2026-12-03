@@ -1,5 +1,6 @@
 import {companies,roles} from '../dist/catalog.js';
 import {readContacts,scoreContact} from './contacts.js';
+import {publicJobBoard,readPublishedJobs} from './public-jobs.js';
 
 const aliases = {
   'Arvato Systems': ['arvato-systems.de'],
@@ -16,16 +17,18 @@ const recruitingPages = {
 };
 const priority = /career|jobs?|vacanc|recruit|talent|staff|team|people|leadership|management|executives|join-us|work-with|position|karriere|bewerbung|(?:^|\/)about|contact/i;
 const contactPriority = /recruit|talent|people|team|karriere|staff/i;
+const editorial = /(?:^|[/.])(?:blog|insights|newsroom|news|articles|engineering|authors?|contributors?|bios?|profiles?|employees?|directory|personnel)(?:[./_-]|$)/i;
+const employeeSources = /(?:people|staff|employee|directory|authors?|contributors?|bios?|profiles?|team|our-people)/i;
 const ignored = /(?:privacy|data-protection|legal|faq|[#?]apply|imprint|cookie|login|signup|polic|logout|unsubscribe|image|assets|cdn-cgi)/i;
 const UA = 'RoleAtlas/1.0 (+public company contact discovery)';
 const LIMIT = 24;
 const hostOf = url=>new URL(url).hostname.replace(/^www\./,'');
-const careerHost=/^(?:careers?|jobs?|talent|workat)\./i;
+const publicSectionHost=/^(?:careers?|jobs?|talent|workat|blog|newsroom|engineering)\./i;
 function candidate(value, base, allowed) {
   try {
     const url=new URL(value,base);
     const host=hostOf(url.href);
-    const permitted=allowed.includes(host)||careerHost.test(host)&&allowed.some(root=>host.endsWith('.'+root));
+    const permitted=allowed.includes(host)||publicSectionHost.test(host)&&allowed.some(root=>host.endsWith('.'+root));
     if(url.protocol!=='https:'||url.username||url.password||url.port||!permitted)return null;
     url.hash='';
     for(const key of [...url.searchParams.keys()])if(/^utm_|^source$|^ref$/i.test(key))url.searchParams.delete(key);
@@ -90,10 +93,14 @@ async function fetchText(url,{signal,accept='text/html',allowRedirect,maxBytes=1
 function sitemapUrls(text=''){
   return [...text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map(m=>m[1].replaceAll('&amp;','&'));
 }
-async function webIndex(company,role,key,signal){
+async function webIndex(company,role,key,signal,allDepartments){
   const title=roles[role]?.[0]??'human resources';
   const host=hostOf(company.source);
-  const queries=[
+  const queries=allDepartments?[
+    'site:'+host+' (staff OR directory OR employees OR team) email',
+    'site:'+host+' (author OR bio OR blog OR engineering) email',
+    'site:'+host+' (recruiter OR careers OR contact) email',
+  ]:[
     'site:'+host+' "'+company.name+'" ("talent acquisition" OR recruiter OR "human resources") email',
     'site:'+host+' ("'+title+'" OR team OR leadership) contact email',
   ];
@@ -113,11 +120,11 @@ export async function discover(companyName,role,key){
   if(!company||!Object.hasOwn(roles,role)||!company.practices[role])return null;
   return crawlCompany(company,role,key);
 }
-export async function findCompanyContacts(record,role,key){
+export async function findCompanyContacts(record,key){
   const company=companies.find(c=>c.name===record.directoryName);
   if(!company&&!record.website)return {people:[],shared:[],listed:[],checked:0,indexSearched:null};
-  return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},role,key,
-    {includeProfiles:true,companyName:record.name,dynamic:!company});
+  return crawlCompany(company??{name:record.name,source:record.website,contacts:[]},'',key,
+    {includeProfiles:true,allDepartments:true,companyName:record.name,website:record.website,dynamic:!company});
 }
 async function publicDns(host,signal) {
   try{
@@ -135,8 +142,9 @@ async function publicDns(host,signal) {
   }catch{return false;}
 }
 async function crawlCompany(company,role,key,options={}){
-  const allowed=[hostOf(company.source),...(aliases[company.name]??[])];
-  const signal=AbortSignal.timeout(10500);
+  const allowed=[...new Set([hostOf(company.source),...(options.website?[hostOf(options.website)]:[]),...(aliases[company.name]??[])])];
+  const pageLimit=options.allDepartments?34:LIMIT;
+  const signal=AbortSignal.timeout(options.allDepartments?12500:10500);
   const sites=new Map();
   async function readPolicy(url){
     if(options.dynamic&&!await publicDns(new URL(url).hostname,signal))return {allows:()=>false,sitemaps:[]};
@@ -163,19 +171,26 @@ async function crawlCompany(company,role,key,options={}){
     return {...result,url};
   }
   const origin=new URL(company.source).origin;
-  const pages=new Map(),visited=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
-  let checked=0;
+  const pages=new Map(),visited=new Set(),checked=new Set(),named=new Map(),shared=new Map(),profiles=new Map();
+  const boards=new Map(),boardTasks=[];
+  const matchesSource=url=>priority.test(url)||options.allDepartments&&editorial.test(url);
+  const rankSource=url=>options.allDepartments&&employeeSources.test(url)?23:contactPriority.test(url)?19:16;
   function queue(href,base,rank){
     const url=candidate(href,base,allowed);
     if(!url||visited.has(url)||ignored.test(url)||/\.(?:pdf|png|jpg|zip|xml|gz|css|js|jpeg|svg|webp|mp4)$/i.test(new URL(url).pathname))return;
-    pages.set(url,Math.max(pages.get(url)??0,rank));
+    if(pages.size<400||pages.has(url))pages.set(url,Math.max(pages.get(url)??0,rank));
   }
   queue(company.source,origin,30);
+  if(options.website)queue(options.website,origin,29);
   for(const c of company.contacts){if(c.source)queue(c.source,origin,28);}
   for(const page of recruitingPages[company.name]??[])queue(page,origin,29);
   queue(origin,origin,22);
   for(const path of ['/careers/','/jobs/','/team/','/about/','/contact/','/leadership/']){
     queue(path,origin,options.includeProfiles?21:8);
+  }
+  if(options.allDepartments){
+    const primary=options.website??origin;
+    for(const path of ['/staff/','/people/','/blog/','/authors/','/directory/'])queue(path,primary,options.website?21:15);
   }
   const sitemapSearch=(async()=>{
     const robot=await policy(origin);
@@ -189,59 +204,78 @@ async function crawlCompany(company,role,key,options={}){
     const links=(await Promise.all(locations.map(read))).flat();
     const indexes=links.filter(u=>/\.xml$/i.test(u)).sort((a,b)=>Number(priority.test(b))-Number(priority.test(a))).slice(0,2);
     links.push(...(await Promise.all(indexes.map(read))).flat());
-    for(const url of links.map(u=>candidate(u,origin,allowed)).filter(u=>u&&priority.test(new URL(u).pathname)).slice(0,40)){
-      queue(url,origin,contactPriority.test(url)?14:10);
+    for(const url of links.map(u=>candidate(u,origin,allowed)).filter(u=>u&&matchesSource(new URL(u).pathname))
+      .sort((a,b)=>rankSource(b)-rankSource(a)).slice(0,60)){
+      queue(url,origin,rankSource(url)-4);
     }
   })().catch(()=>{});
   let indexSearched;
-  const indexSearch=key?webIndex(company,role,key,signal).then(result=>{
+  const indexSearch=key?webIndex(company,role,key,signal,options.allDepartments).then(result=>{
     indexSearched=result.available;
     for(const url of result.urls)queue(url,origin,25);
   }):Promise.resolve();
   function add(map,contact){
-    const current=map.get(contact.email.toLowerCase());
+    const key=contact.email.toLowerCase();
+    const current=map.get(key);
+    if(options.allDepartments&&current){
+      const fields=value=>Number(Boolean(value.role))+Number(Boolean(value.department));
+      if(fields(contact)>fields(current)||fields(contact)===fields(current)&&current.note&&!contact.note)map.set(key,contact);
+      return;
+    }
     if(!current || (current.note&&!contact.note) || scoreContact(contact,role)>scoreContact(current,role)){
-      map.set(contact.email.toLowerCase(),contact);
+      map.set(key,contact);
     }
   }
   for(const contact of company.contacts){
-    if(contact.email&&contact.name)add(named,{...contact,source:contact.source??company.source});
-    else if(contact.email)add(shared,{...contact,source:contact.source??company.source});
-    else if(contact.name)profiles.set(contact.name.toLowerCase(),{...contact,source:contact.source??company.source});
+    if(!contact.email&&contact.name)profiles.set(contact.name.toLowerCase(),{...contact,source:contact.source??company.source});
+    if(options.allDepartments||!contact.email)continue;
+    add(contact.name?named:shared,{...contact,source:contact.source??company.source});
   }
-  async function visit(url){
-    const page=await publicPage(url);
-    if(typeof page.text!=='string'||!page.text)return;
-    checked++;
-    const found=readContacts(page.text,page.url,allowed,role,options);
+  function collect(html,url,extra={}){
+    if(checked.has(url))return;
+    const found=readContacts(html,url,allowed,role,{...options,...extra});
+    checked.add(url);
     for(const contact of found.named)add(named,contact);
     for(const inbox of found.shared)add(shared,inbox);
     for(const person of found.profiles){
       const name=person.name.toLowerCase();
       if(!profiles.has(name)||person.profile)profiles.set(name,person);
     }
-    for(const link of found.links)if(priority.test(link)){
-      queue(link,page.url,contactPriority.test(link)?19:16);
+    return found;
+  }
+  async function visit(url){
+    const page=await publicPage(url);
+    if(typeof page.text!=='string'||!page.text)return;
+    const found=collect(page.text,page.url);
+    for(const link of found?.links??[]){
+      if(matchesSource(link))queue(link,page.url,rankSource(link));
+      const board=options.allDepartments&&publicJobBoard(link,page.url);
+      if(board&&!boards.has(board.api)&&boards.size<2){
+        boards.set(board.api,board);
+        boardTasks.push(readPublishedJobs(board,signal).then(jobs=>{
+          for(const job of jobs)collect(job.content,job.url,{publishedJob:true});
+        }).catch(()=>{}));
+      }
     }
   }
   try{
-    while(visited.size<LIMIT&&!signal.aborted&&(options.includeProfiles||named.size<5)){
+    while(visited.size<pageLimit&&!signal.aborted&&(options.allDepartments||named.size<5)){
       if(visited.size===5||!pages.size)await Promise.all([sitemapSearch,indexSearch]);
-      const next=[...pages].sort((a,b)=>b[1]-a[1]).slice(0,Math.min(5,LIMIT-visited.size));
+      const next=[...pages].sort((a,b)=>b[1]-a[1]).slice(0,Math.min(5,pageLimit-visited.size));
       if(!next.length)break;
       for(const [url] of next){pages.delete(url);visited.add(url);}
       await Promise.allSettled(next.map(([url])=>visit(url)));
     }
-  }finally{await Promise.allSettled([sitemapSearch,indexSearch]);}
+  }finally{await Promise.allSettled([sitemapSearch,indexSearch,...boardTasks]);}
   const unique=new Map();
   for(const c of [...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role))){
     const key=c.name.normalize('NFKC').toLowerCase();
     if(!unique.has(key))unique.set(key,{...c,profile:profiles.get(key)?.profile});
   }
   const listed=[...profiles].filter(([name])=>!unique.has(name)).map(([,person])=>person);
-  const people=options.includeProfiles?[...unique.values(),...listed].sort((a,b)=>
-    scoreContact(b,role)-scoreContact(a,role)||Number(!!b.email)-Number(!!a.email)).slice(0,10):[...unique.values()].slice(0,5);
-  return {people,shared:[...shared.values()].slice(0,3),listed:options.includeProfiles?[]:listed,
-    checked,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
+  const people=options.allDepartments?[...named.values()].sort((a,b)=>scoreContact(b,role)-scoreContact(a,role)||a.name.localeCompare(b.name)):
+    [...unique.values()].slice(0,5);
+  return {people,shared:options.allDepartments?[...shared.values()]:[...shared.values()].slice(0,3),listed,
+    checked:checked.size,indexSearched:indexSearched??null,checkedAt:new Date().toISOString()};
 }
 

@@ -1,7 +1,6 @@
 import assets from 'site-assets';
 import {discover,findCompanyContacts} from './discovery.js';
 import {findCompanies,getCompany} from './companies.js';
-import {roles} from '../dist/catalog.js';
 
 const recent = new Map();
 const cacheDuration = 1000 * 60 * 15;
@@ -34,14 +33,13 @@ async function companyLookup(request,env) {
       return json(found);
     }
     const id=url.searchParams.get('id')??'';
-    const role=url.searchParams.get('role')||'';
-    if(!/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id)||role&&!Object.hasOwn(roles,role))return json({error:'Choose a company and a valid department.'},400);
-    const key=JSON.stringify(['company-contacts',id,role]);
+    if(!/^(?:directory-\d{1,2}|Q[1-9]\d{0,11})$/.test(id))return json({error:'Choose a company.'},400);
+    const key=JSON.stringify(['company-contacts',id]);
     const stored=url.searchParams.get('refresh')==='1'?null:current(key);
     if(stored)return json(stored);
     const company=await getCompany(id);
     if(!company)return json({error:'Company record is unavailable.'},404);
-    const contacts=await findCompanyContacts(company,role,env.BRAVE_SEARCH_API_KEY);
+    const contacts=await findCompanyContacts(company,env.BRAVE_SEARCH_API_KEY);
     const result={company,contacts};
     if(contacts.checked)remember(key,result);
     return json(result);

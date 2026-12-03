@@ -7,7 +7,8 @@ export function contactRows({escape,icon,icons,sourceLink}) {
   function card(contact,defaultSource) {
     const source=contact.source||defaultSource;
     return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
-      (contact.name?'<h4>'+escape(contact.name)+'</h4><div class="meta">'+escape(contact.role)+'</div>':'')+
+      (contact.name?'<h4>'+escape(contact.name)+'</h4>':'')+
+      (contact.role||contact.department?'<div class="meta">'+escape([contact.role,contact.department].filter(Boolean).join(' · '))+'</div>':'')+
       (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p class="address-unavailable">No published work email</p>')+
       (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
       '<div class="contact-source-links">'+(source?sourceLink(source,'View contact source'):'')+

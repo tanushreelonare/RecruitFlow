@@ -28,16 +28,14 @@
 <section id="companyWorkspace" class="company-workspace" aria-labelledby="companySearchHeading" hidden>
   <form id="companySearchForm" class="panel lookup-form">
     <div class="sectiontop"><span class="sectionicon"><i data-i="building-2"></i></span><h2 id="companySearchHeading">Search by company</h2></div>
-    <p class="intro">Look up a business and find people you can contact about work.</p>
+    <p class="intro">Find a company’s official website, business overview, and published work emails.</p>
     <div class="lookup-inputs">
       <label for="companyQuery">Company name<input id="companyQuery" name="q" type="search" required minlength="2" maxlength="90" placeholder="e.g. Konecranes or Apple"></label>
-      <label for="companyDepartment">Role or department <span>Optional</span><span class="selectwrap"><select id="companyDepartment" name="role"><option value="">Recruiting and leadership</option></select><i data-i="chevron-down"></i></span></label>
       <button class="primary" type="submit"><i data-i="file-search"></i>Search</button>
     </div>
   </form>
   <div id="companyStatus" class="lookup-status" role="status"></div>
-  <section id="companyMatches" aria-label="Matching companies" hidden></section>
-  <article id="companyDetails" aria-label="Company overview and contacts" hidden></article>
+  <section id="companyDetails" class="company-groups" aria-label="Matching companies and contacts" hidden></section>
 </section>
 </main>
 <footer><span class="footerbrand">Role Atlas</span><span>Career workspace</span></footer>
