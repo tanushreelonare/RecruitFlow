@@ -92,10 +92,10 @@ export function scoreEvidence(fit) {
   return Math.min(fit.resumeCount, fit.companyCount) === 1 ? detail + ' · limited evidence' : detail;
 }
 
-export function matchCompanies(profile, role, sample = false, webCompanies = []) {
+export function matchCompanies(profile, role, webCompanies = []) {
   const directory = companies.filter(company => company.practices[role]);
   const external = webCompanies.filter(company => !directoryNames.has(employerName(company.name)));
-  const candidates = sample ? directory : [...directory, ...broaderDirectory, ...external];
+  const candidates = [...directory, ...broaderDirectory, ...external];
   const sorted = candidates.map(company => {
     const fit = scoreCompany(profile, role, company);
     return {company, ...fit};

@@ -87,5 +87,4 @@ export const companies = [
     hr:practice('executive search and talent acquisition','Recruiting|Sourcing')
   },'career@hager-consulting.com')
 ];
-export const exampleText = 'Data analyst intern\nBuilt Power BI dashboards using SQL to compare sales across regions.\nAnalyzed financial data in Python during a summer internship.';
 

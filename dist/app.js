@@ -1,4 +1,4 @@
-import {roles, exampleText} from './catalog.js';
+import {roles} from './catalog.js';
 import {analyze,matchCompanies,scoreEvidence,discoveryTerms,employerName} from './matcher.js';
 import {readResume} from './readers.js';
 import {buildContactPanel} from './contact-panel.js';
@@ -8,8 +8,7 @@ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 const icon=name=>'<i aria-hidden="true" data-i="'+name+'"></i>';
 function icons(root=document){root.querySelectorAll('i[data-i]').forEach(i=>{i.style.setProperty('--icon','url("./assets/'+i.dataset.i+'.svg")');i.setAttribute('aria-hidden','true');});}
 const chips=skills=>skills.map(s=>'<span class="chip">'+escape(s)+'</span>').join('');
-const example=analyze(exampleText);
-let profile=example,role='data',sample=true,currentName='',matched=[],revision=0;
+let profile=null,role='',currentName='',matched=[],revision=0;
 let contactSearch;
 let discoveryRequest;
 let webCompanies=[];
@@ -22,22 +21,43 @@ $('close').onclick=()=>$('dialog').close();
 $('dialog').addEventListener('close',()=>{if(!$('dialog').open)contactSearch?.abort();});
 $('dialog').addEventListener('click',e=>{if(e.target!==$('dialog'))return;const r=$('dialog').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('dialog').close();});
 function render(){
-  $('uploadArea').hidden=!sample;$('showSample').hidden=!sample;
-  $('profile').innerHTML=sample?'':'<div class="contextname">'+icon('file-text')+escape(currentName)+'</div><div class="profiletitle">Skills and fields identified</div><div class="chips">'+(chips([...new Set([...profile.skills,...profile.areas])])||'<span class="readonly">No recognized skills or industry terms in this directory.</span>')+'</div><div class="profiletitle">Experience from your résumé</div>'+(profile.experience.length?'<ul class="profilelist">'+profile.experience.map(s=>'<li>'+escape(short(s,220))+'</li>').join('')+'</ul>':'<p class="readonly">No clear experience statement found.</p>')+'<div class="actions"><button class="link" id="replace">Replace file</button><button class="link" id="editText">Paste text</button><button class="link" id="clear">Clear</button></div>';
-  if(!sample){$('replace').onclick=()=>$('file').click();$('editText').onclick=openPaste;$('clear').onclick=()=>{revision++;sample=true;profile=example;role='data';currentName='';$('status').textContent='';render();};}
-  const options=sample?['data','software','design']:profile.likely.map(x=>x.id);
+  $('uploadArea').hidden=Boolean(profile);
+  $('matches').hidden=!profile;
+  if(!profile){
+    discoveryRequest?.abort();
+    webCompanies=[];
+    matched=[];
+    $('profile').replaceChildren();
+    $('results').replaceChildren();
+    companySearch.refreshCompatibility();
+    icons();
+    return;
+  }
+  $('profile').innerHTML='<div class="contextname">'+icon('file-text')+escape(currentName)+'</div><div class="profiletitle">Skills and fields identified</div><div class="chips">'+(chips([...new Set([...profile.skills,...profile.areas])])||'<span class="readonly">No recognized skills or industry terms in this directory.</span>')+'</div><div class="profiletitle">Experience from your résumé</div>'+(profile.experience.length?'<ul class="profilelist">'+profile.experience.map(s=>'<li>'+escape(short(s,220))+'</li>').join('')+'</ul>':'<p class="readonly">No clear experience statement found.</p>')+'<div class="actions"><button class="link" id="replace">Replace file</button><button class="link" id="editText">Paste text</button><button class="link" id="clear">Clear</button></div>';
+  $('replace').onclick=()=>$('file').click();
+  $('editText').onclick=openPaste;
+  $('clear').onclick=()=>{
+    revision++;
+    profile=null;
+    role='';
+    currentName='';
+    $('status').textContent='';
+    render();
+    $('browse').focus();
+  };
+  const options=profile.likely.map(x=>x.id);
   const option=id=>'<option value="'+id+'">'+escape(roles[id][0])+'</option>';
   const others=Object.keys(roles).filter(id=>!options.includes(id));
-  $('role').innerHTML=(!role?'<option value="">Choose a role</option>':'')+(sample?'<optgroup label="Sample profiles">'+options.map(option).join('')+'</optgroup>':(options.length?'<optgroup label="Suggested from your résumé">'+options.map(option).join('')+'</optgroup>':'')+'<optgroup label="Other directory roles">'+others.map(option).join('')+'</optgroup>');
+  $('role').innerHTML=(!role?'<option value="">Choose a role</option>':'')+
+    (options.length?'<optgroup label="Suggested from your résumé">'+options.map(option).join('')+'</optgroup>':'')+
+    '<optgroup label="Other directory roles">'+others.map(option).join('')+'</optgroup>';
   $('role').value=role;
-  $('matchIntro').textContent=sample?'Preview the ranking with a sample résumé, or upload your own.':'Ranked by skill and industry overlap. Change the role focus to explore other matches.';
-  $('matcheshead').textContent=sample?'Sample company ranking':'Your top companies';
   discoverMatches();
   companySearch.refreshCompatibility();
   icons();
 }
 function renderMatches(){
-  matched=matchCompanies(profile,role,sample,webCompanies);
+  matched=matchCompanies(profile,role,webCompanies);
   $('count').textContent=matched.length>10?'Top 10 of '+matched.length:matched.length+' '+(matched.length===1?'company':'companies');
   $('results').innerHTML=matched.slice(0,10).map((fit,index)=>{
     const {company,score,overlap,explanation,practice}=fit;
@@ -57,9 +77,8 @@ async function discoverMatches(){
   discoveryRequest?.abort();
   webCompanies=[];
   renderMatches();
-  $('discoveryStatus').hidden=sample;
+  $('discoveryStatus').hidden=false;
   $('retryDiscovery').hidden=true;
-  if(sample)return;
   const terms=discoveryTerms(profile,role);
   const message=$('discoveryMessage');
   if(!role&&!terms.length){
@@ -93,9 +112,7 @@ async function discoverMatches(){
 }
 $('retryDiscovery').onclick=discoverMatches;
 function short(s,n){return s.length>n?s.slice(0,n-1)+'…':s;}
-const samples={data:exampleText,software:'Software engineer intern\nBuilt React applications with Node.js APIs and JavaScript.\nMaintained Java services for a college project.',design:'Product designer intern\nConducted user research and created wireframes in Figma.\nBuilt prototypes and design systems for a student app.'};
-$('role').onchange=()=>{role=$('role').value;if(sample)profile=analyze(samples[role]);render();};
-$('showSample').onclick=()=>show('Sample résumé','<p>These company matches use the following example. Add your own résumé for a personal match.</p><blockquote class="quote sampletext">'+escape(samples[role])+'</blockquote>');
+$('role').onchange=()=>{role=$('role').value;render();};
 function sourceLink(url,text){return '<a class="source" href="'+escape(url)+'" target="_blank" rel="noopener noreferrer">'+icon('external-link')+escape(text)+'</a>';}
 const searchContacts=buildContactPanel({escape,icon,icons,sourceLink});
 function showContacts(index){
@@ -105,7 +122,7 @@ function showContacts(index){
   const contacts='<div class="modalgroup contact-group"><h3>People to contact</h3><div id="contactResults"></div></div>';
   const reason='<div class="modalgroup"><h3>Match evidence</h3><p>'+escape(explanation)+'</p>'+
     (practice?'<p>Team focus · '+escape(practice.work)+'</p>':'')+
-    (evidence?'<div class="kind">'+(sample?'From the sample résumé':'From your résumé')+'</div><blockquote class="quote">'+escape(short(evidence,250))+'</blockquote>':'')+
+    (evidence?'<div class="kind">From your résumé</div><blockquote class="quote">'+escape(short(evidence,250))+'</blockquote>':'')+
     sourceLink(c.source || c.sources[0].url,practice?'Company career source':'Company overview source')+'</div>';
   show(c.name,'<div class="meta">'+escape([c.industry,c.location].filter(Boolean).join(' · '))+'</div>'+contacts+reason);
   contactSearch=new AbortController();
@@ -120,7 +137,7 @@ $('guide').onclick=()=>show('How RecruitFlow works',[
 ].map(([i,h,p])=>'<div class="step"><span class="sectionicon">'+icon(i)+'</span><div><h3>'+h+'</h3><p>'+p+'</p></div></div>').join(''));
 function apply(text,name){
   const next=analyze(text);
-  profile=next;role=next.likely[0]?.id||'';sample=false;currentName=name;
+  profile=next;role=next.likely[0]?.id||'';currentName=name;
   $('status').textContent='';render();
 }
 function openPaste(){
@@ -140,7 +157,7 @@ $('file').onchange=()=>upload($('file').files[0]);
 const drop=$('drop');
 for(const ev of ['dragenter','dragover','dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragenter'||ev==='dragover');});
 drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
-const companySearch=initCompanySearch({escape,icon,icons,sourceLink,getResume:()=>sample?null:{profile,role},
+const companySearch=initCompanySearch({escape,icon,icons,sourceLink,getResume:()=>profile?{profile,role}:null,
   getWebMatch:name=>matched.find(match=>match.company.webDiscovered&&employerName(match.company.name)===employerName(name))?.company});
 render();
 

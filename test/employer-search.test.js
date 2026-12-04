@@ -26,7 +26,7 @@ test('search sends canonical role and skill terms and merges attributed web empl
   assert.ok(requests.every(q=>q.includes('Data analyst') && q.includes('SQL') && !q.includes('@')));
   const discovered=found.companies.find(c=>c.name==='Metric Lab');
   assert.deepEqual(discovered.sources.map(s=>s.url),[posting]);
-  const ranked=matchCompanies(resume,'data',false,found.companies);
+  const ranked=matchCompanies(resume,'data',found.companies);
   assert.ok(ranked.slice(0,10).some(match=>match.company===discovered && match.score>0));
   assert.equal(ranked.filter(r=>r.company.name==='Quantzig').length,1);
   assert.ok(ranked.every((row,i)=>!i || (ranked[i-1].score??-1)>=(row.score??-1)));
