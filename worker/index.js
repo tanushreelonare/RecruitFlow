@@ -1,6 +1,7 @@
 import assets from 'site-assets';
 import {discover,findCompanyContacts} from './discovery.js';
 import {findCompanies,getCompany,isCompanyId} from './companies.js';
+import {discoverEmployers,searchCriteria} from './employer-search.js';
 
 const recent = new Map();
 const cacheDuration = 1000 * 60 * 15;
@@ -33,6 +34,18 @@ async function companyLookup(request,env) {
       return json(found);
     }
     const id=url.searchParams.get('id')??'';
+    const employer=url.searchParams.get('employer')?.trim();
+    if(!id && employer){
+      if(employer.length>90 || !/\p{L}/u.test(employer) || /[\u0000-\u001f]/.test(employer))return json({error:'Choose an employer.'},400);
+      const key=JSON.stringify(['employer-leads',employer]);
+      const cached=current(key);
+      if(cached && url.searchParams.get('refresh')!=='1')return json(cached);
+      const company={name:employer,website:null};
+      const contacts=await findCompanyContacts(company,env.LANGSEARCH_API_KEY);
+      const result={company,contacts};
+      if(contacts.indexSearched)remember(key,result);
+      return json(result);
+    }
     if(!isCompanyId(id))return json({error:'Choose a company.'},400);
     const key=JSON.stringify(['company-contacts',id]);
     const stored=url.searchParams.get('refresh')==='1'?null:current(key);
@@ -72,6 +85,17 @@ export default {
   async fetch(request,env={}){
     if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
     const {pathname}=new URL(request.url);
+    if(pathname==='/api/employer-discovery' && request.method==='GET'){
+      if(!sameOrigin(request))return json({error:'Open search from RecruitFlow.'},403);
+      const criteria=searchCriteria(new URL(request.url).searchParams);
+      if(!criteria)return json({error:'Select a role or recognized résumé terms.'},400);
+      const cacheKey=JSON.stringify(['employer-discovery',criteria]);
+      const stored=current(cacheKey);
+      if(stored)return json(stored);
+      const found=await discoverEmployers(criteria,env.LANGSEARCH_API_KEY,AbortSignal.timeout(12000));
+      if(found.status==='searched')remember(cacheKey,found);
+      return json(found);
+    }
     if(pathname==='/api/contacts'&&request.method==='GET')return contactResult(request,env);
     if((pathname==='/api/companies'||pathname==='/api/company-contacts')&&request.method==='GET')return companyLookup(request,env);
     const entry=assets[pathname==='/'?'/index.html':pathname];

@@ -81,6 +81,19 @@ export async function searchJobFeeds(company,signal){
   };
 }
 
+export async function searchLangSearch(query,key,signal){
+  const response=await fetch('https://api.langsearch.com/v1/web-search',{
+    method:'POST',signal,redirect:'error',
+    headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+key},
+    body:JSON.stringify(query),
+  });
+  if(!response.ok)throw new Error('Web index unavailable');
+  const payload=await response.json();
+  const pages=payload.data?.webPages?.value;
+  if(!Array.isArray(pages))throw new Error('Web index returned an invalid response');
+  return pages;
+}
+
 export async function searchPublicWeb(company,role,key,signal){
   if(!key)return {status:'unconfigured',leads:[]};
   const name=baseName(company).replace(/["\\]/g,'');
@@ -90,18 +103,7 @@ export async function searchPublicWeb(company,role,key,signal){
     {query:'"'+name+'" '+area+' hiring recruiting jobs application contacts',count:8,
       includeDomains:['linkedin.com','instagram.com']},
   ];
-  const results=await Promise.allSettled(queries.map(async query=>{
-    const response=await fetch('https://api.langsearch.com/v1/web-search',{
-      method:'POST',signal,redirect:'error',
-      headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+key},
-      body:JSON.stringify(query),
-    });
-    if(!response.ok)throw new Error('Web index unavailable');
-    const payload=await response.json();
-    const pages=payload.data?.webPages?.value;
-    if(!Array.isArray(pages))throw new Error('Web index returned an invalid response');
-    return pages;
-  }));
+  const results=await Promise.allSettled(queries.map(query=>searchLangSearch(query,key,signal)));
   const companyKey=nameKey(name);
   const unique=new Map();
   for(const result of results.flatMap(item=>item.value??[])){

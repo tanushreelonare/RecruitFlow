@@ -51,6 +51,15 @@ const detected = (patterns, text) => [...patterns].filter(([, regex]) => regex.t
 const roleSkills = Object.fromEntries(Object.entries(roles).map(([id, role]) =>
   [id, new Set([...role[2].split('|'), ...companies.flatMap(company => company.practices[id]?.skills || [])])]));
 const broaderDirectory = [...listedEmployers, ...verifiedCompanies];
+export const isDiscoveryTerm = term => termPatterns.has(term);
+export function discoveryTerms(profile, role) {
+  const focused = profile.skills.filter(term => !role || roleSkills[role]?.has(term));
+  return [...new Set([...focused.slice(0,4), ...profile.areas, ...focused])].slice(0,6);
+}
+export const employerName = value => value.normalize('NFKC').toLowerCase()
+  .replace(/(?:[\s,]+(?:inc\.?|ltd\.?|limited|llc|corp\.?|corporation))+$/i,'').replace(/[^\p{L}\p{N}]/gu,'');
+const directoryNames = new Set([...companies, ...broaderDirectory].flatMap(c =>
+  [c.name, ...(c.aliases || [])].map(employerName)));
 
 export function scoreCompany(profile, role, company) {
   const directory = company.practices ? company : companies.find(entry => entry.name === company.directoryName);
@@ -60,7 +69,7 @@ export function scoreCompany(profile, role, company) {
   const selectedSkills = [...profile.skills, ...profile.areas].filter(skill => !role || roleSkills[role]?.has(skill));
   const resumeTerms = new Set(practice ? selectedSkills : [...selectedSkills, ...profile.areas]);
   const overlap = companyTerms.filter(term => resumeTerms.has(term));
-  const basis = practice ? 'role profile' : 'company overview';
+  const basis = practice ? 'role profile' : company.webDiscovered ? 'recruiting page' : 'company overview';
   const score = companyTerms.length && resumeTerms.size
     ? Math.round(200 * overlap.length / (companyTerms.length + resumeTerms.size)) : null;
   let explanation;
@@ -83,14 +92,22 @@ export function scoreEvidence(fit) {
   return Math.min(fit.resumeCount, fit.companyCount) === 1 ? detail + ' · limited evidence' : detail;
 }
 
-export function matchCompanies(profile, role, sample = false) {
+export function matchCompanies(profile, role, sample = false, webCompanies = []) {
   const directory = companies.filter(company => company.practices[role]);
-  const candidates = sample ? directory : [...directory, ...broaderDirectory];
-  return candidates.map(company => {
+  const external = webCompanies.filter(company => !directoryNames.has(employerName(company.name)));
+  const candidates = sample ? directory : [...directory, ...broaderDirectory, ...external];
+  const sorted = candidates.map(company => {
     const fit = scoreCompany(profile, role, company);
     return {company, ...fit};
   }).filter(match => match.practice || match.overlap.length)
     .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.overlap.length - a.overlap.length ||
       a.company.name.localeCompare(b.company.name));
+  const seen = new Set();
+  return sorted.filter(({company}) => {
+    const key = employerName(company.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 

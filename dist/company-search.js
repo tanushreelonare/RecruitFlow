@@ -1,9 +1,9 @@
 import {contactRows} from './contact-panel.js';
-import {scoreCompany,scoreEvidence} from './matcher.js';
+import {scoreCompany,scoreEvidence,employerName} from './matcher.js';
 import {roles} from './catalog.js';
 
 export function initCompanySearch(helpers) {
-  const {icon,icons,escape,sourceLink,getResume}=helpers;
+  const {icon,icons,escape,sourceLink,getResume,getWebMatch}=helpers;
   const byId=id=>document.getElementById(id);
   const modes=[byId('resumeMode'),byId('companyMode')];
   const views=[byId('resumeWorkspace'),byId('companyWorkspace')];
@@ -15,6 +15,12 @@ export function initCompanySearch(helpers) {
   let searchRequest;
   let displayedCompanies=[];
 
+  function corroborates(record,web){
+    if(!record.website || !web || employerName(record.name)!==employerName(web.name))return false;
+    const identifiers=[employerName(web.name), ...web.sources.map(source=>employerName(new URL(source.url).pathname.split('/')[1]))];
+    return new URL(record.website).hostname.split('.').some(part=>identifiers.includes(employerName(part)));
+  }
+
   function refreshCompatibility() {
     const resume=getResume();
     for(const panel of details.querySelectorAll('[data-fit-index]')){
@@ -23,12 +29,17 @@ export function initCompanySearch(helpers) {
         panel.querySelector('button').onclick=()=>{modes[0].click();byId('browse').focus();};
         continue;
       }
-      const fit=scoreCompany(resume.profile,resume.role,displayedCompanies[Number(panel.dataset.fitIndex)]);
+      const record=displayedCompanies[Number(panel.dataset.fitIndex)];
+      const web=getWebMatch(record.name);
+      const evidence=corroborates(record,web)?web:record;
+      const fit=scoreCompany(resume.profile,resume.role,evidence);
       const focus=roles[resume.role]?.[0] || 'All recognized skills';
       panel.innerHTML='<h3>Résumé compatibility <span class="fit-score">'+
         (fit.score===null?'Unscored':fit.score+'%')+'</span></h3><div class="meta">'+escape(focus)+' · '+escape(fit.basis)+'</div>'+
         '<p>'+escape(fit.explanation)+'</p>'+
-        (fit.score===null?'':'<div class="meta">'+scoreEvidence(fit)+'</div>');
+        (fit.score===null?'':'<div class="meta">'+scoreEvidence(fit)+'</div>')+
+        (evidence===record?'':'<div class="contact-source-links">'+evidence.sources.map(source=>sourceLink(source.url,source.label)).join('')+'</div>');
+      icons(panel);
     }
   }
 
@@ -64,8 +75,8 @@ export function initCompanySearch(helpers) {
       '<div class="lookup-details"><section class="overview-card"><div class="sectiontop"><span class="sectionicon blue">'+icon('building-2')+'</span>'+
       '<div><h2 id="companyTitle-'+index+'">'+escape(company.name)+'</h2><div class="meta">'+
       escape([company.industry,company.location].filter(Boolean).join(' · '))+'</div></div></div>'+
-      '<div class="lookup-website">'+website+'</div><h3>What the company does</h3><p>'+
-      escape(company.description||'An overview is unavailable from the company sources.')+'</p>'+
+      '<div class="lookup-website">'+website+'</div><h3>'+(company.webDiscovered?'Recruiting evidence':'What the company does')+'</h3><p>'+
+      escape(company.webDiscovered?company.sources[0].excerpt||company.sources[0].label:company.description||'An overview is unavailable from the company sources.')+'</p>'+
       '<div class="contact-source-links">'+company.sources.map(source=>sourceLink(source.url,source.label)).join('')+'</div>'+
       '<div class="lookup-fit" data-fit-index="'+index+'"></div></section><section class="lookup-contacts" aria-label="Contacts at '+escape(company.name)+'">'+
       '<div class="lookup-results" aria-busy="true"><p class="lookup-muted">Waiting to check public sources…</p></div></section></div></article>';
@@ -80,9 +91,18 @@ export function initCompanySearch(helpers) {
     details.hidden=true;
     status.textContent='Looking up companies…';
     try {
-      const result=await request('companies',{q:query.value.trim()},signal);
+      const name=query.value.trim();
+      const web=getWebMatch(name);
+      let result;
+      try{result=await request('companies',{q:name},signal);}
+      catch(error){if(!web||signal.aborted)throw error;result={matches:[],partial:true};}
       if(signal.aborted)return;
       const {matches,partial}=result;
+      if(web){
+        // Attach posting evidence only when a matching name and official domain
+        // corroborate the employer. Keep ambiguous company records separate.
+        if(!matches.some(company=>corroborates(company,web)))matches.unshift(web);
+      }
       if(!matches.length){
         status.textContent=partial?'Some company sources are unavailable. Try again or search using the full company name.':'No matching company found. Try the full company name.';
         return;
@@ -165,7 +185,7 @@ export function initCompanySearch(helpers) {
     container.setAttribute('aria-busy','true');
     let contacts;
     try{
-      const params={id:company.id};
+      const params=company.webDiscovered?{employer:company.name}:{id:company.id};
       if(refresh)params.refresh='1';
       contacts=(await request('company-contacts',params,signal)).contacts;
     }catch{}
@@ -176,6 +196,11 @@ export function initCompanySearch(helpers) {
     const retry=container.querySelector('[data-lookup-retry]');
     if(retry)retry.onclick=()=>lookupContacts(company,container,signal,true);
   }
-  return {refreshCompatibility,lookupContacts};
+  function searchForEmployer(company){
+    modes[1].click();
+    query.value=company.name;
+    form.requestSubmit();
+  }
+  return {refreshCompatibility,lookupContacts,searchForEmployer};
 }
 
