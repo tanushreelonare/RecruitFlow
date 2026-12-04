@@ -1,26 +1,34 @@
+import {gmailComposeUrl,outreachDraft} from './outreach.js';
+
 const fallback = company => ({
   people: company.contacts.filter(c=>c.email&&c.name),
   shared: company.contacts.filter(c=>c.email&&!c.name),
   listed: company.contacts.filter(c=>c.name&&!c.email),
 });
-export function contactRows({escape,icon,icons,sourceLink,reach}) {
+export function contactRows({escape,icon,icons,sourceLink,getResume}) {
   function card(contact,defaultSource) {
     const source=contact.source||defaultSource;
+    const canReach=/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact.email || '');
     return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
       (contact.name?'<h4>'+escape(contact.name)+'</h4>':'')+
       (contact.role||contact.department?'<div class="meta">'+escape([contact.role,contact.department].filter(Boolean).join(' · '))+'</div>':'')+
       (contact.emailType==='personal-recruiting'?'<div class="meta">Personal-domain email for recruiting</div>':'')+
       (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button>'+
-        '<button type="button" class="reach-btn" data-reach="'+escape(contact.email)+'" data-name="'+escape(contact.name || '')+'">'+icon('mail')+'Reach them</button></div>':'<p class="address-unavailable">No published work email</p>')+
+        (canReach?'<a class="reach-btn" data-reach="'+escape(contact.email)+'" data-name="'+escape(contact.name || '')+'" target="_blank" rel="noopener noreferrer" title="Open in Gmail and attach your résumé before sending">'+icon('mail')+'Reach them</a>':'')+'</div>':'<p class="address-unavailable">No published work email</p>')+
       (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
       '<div class="contact-source-links">'+(source?sourceLink(source,contact.sourceLabel||'View contact source'):'')+
       (contact.profile?sourceLink(contact.profile,'View professional profile'):'')+'</div></section>';
   }
+  function refreshOutreach(target,company) {
+    const resume=getResume();
+    for(const link of target.querySelectorAll('a[data-reach]')){
+      const contact={email:link.dataset.reach,name:link.dataset.name};
+      link.href=gmailComposeUrl(outreachDraft(company,contact,resume));
+    }
+  }
   function bind(target,company) {
     icons(target);
-    for(const button of target.querySelectorAll('[data-reach]')){
-      button.onclick=()=>reach(company,{email:button.dataset.reach,name:button.dataset.name});
-    }
+    refreshOutreach(target,company);
     for(const button of target.querySelectorAll('[data-copy]')){
       button.onclick=async()=>{
         const message=target.querySelector('[data-contact-message]');
@@ -32,7 +40,7 @@ export function contactRows({escape,icon,icons,sourceLink,reach}) {
       };
     }
   }
-  return {card,bind};
+  return {card,bind,refreshOutreach};
 }
 export function buildContactPanel(helpers) {
   const {sourceLink}=helpers;

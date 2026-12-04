@@ -24,12 +24,13 @@ export function initCompanySearch(helpers) {
   function refreshCompatibility() {
     const resume=getResume();
     for(const panel of details.querySelectorAll('[data-fit-index]')){
+      const record=displayedCompanies[Number(panel.dataset.fitIndex)];
+      rows.refreshOutreach(panel.closest('.lookup-company'),record);
       if(!resume){
         panel.innerHTML='<h3>Résumé compatibility</h3><button type="button" class="link">Add your résumé to see your match</button>';
         panel.querySelector('button').onclick=()=>{modes[0].click();byId('browse').focus();};
         continue;
       }
-      const record=displayedCompanies[Number(panel.dataset.fitIndex)];
       const web=getWebMatch(record.name);
       const evidence=corroborates(record,web)?web:record;
       const fit=scoreCompany(resume.profile,resume.role,evidence);
