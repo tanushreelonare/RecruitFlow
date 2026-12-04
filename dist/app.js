@@ -1,5 +1,5 @@
-import {roles, exampleText, companies} from './catalog.js';
-import {analyze,matchCompanies} from './matcher.js';
+import {roles, exampleText} from './catalog.js';
+import {analyze,matchCompanies,scoreEvidence} from './matcher.js';
 import {readResume} from './readers.js';
 import {buildContactPanel} from './contact-panel.js';
 import {initCompanySearch} from './company-search.js';
@@ -21,17 +21,28 @@ $('dialog').addEventListener('close',()=>{if(!$('dialog').open)contactSearch?.ab
 $('dialog').addEventListener('click',e=>{if(e.target!==$('dialog'))return;const r=$('dialog').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('dialog').close();});
 function render(){
   $('uploadArea').hidden=!sample;$('showSample').hidden=!sample;
-  $('profile').innerHTML=sample?'':'<div class="contextname">'+icon('file-text')+escape(currentName)+'</div><div class="profiletitle">Skills identified</div><div class="chips">'+(chips(profile.skills)||'<span class="readonly">No recognized skills in this directory.</span>')+'</div><div class="profiletitle">Experience from your résumé</div>'+(profile.experience.length?'<ul class="profilelist">'+profile.experience.map(s=>'<li>'+escape(short(s,220))+'</li>').join('')+'</ul>':'<p class="readonly">No clear experience statement found.</p>')+'<div class="actions"><button class="link" id="replace">Replace file</button><button class="link" id="editText">Paste text</button><button class="link" id="clear">Clear</button></div>';
+  $('profile').innerHTML=sample?'':'<div class="contextname">'+icon('file-text')+escape(currentName)+'</div><div class="profiletitle">Skills and fields identified</div><div class="chips">'+(chips([...new Set([...profile.skills,...profile.areas])])||'<span class="readonly">No recognized skills or industry terms in this directory.</span>')+'</div><div class="profiletitle">Experience from your résumé</div>'+(profile.experience.length?'<ul class="profilelist">'+profile.experience.map(s=>'<li>'+escape(short(s,220))+'</li>').join('')+'</ul>':'<p class="readonly">No clear experience statement found.</p>')+'<div class="actions"><button class="link" id="replace">Replace file</button><button class="link" id="editText">Paste text</button><button class="link" id="clear">Clear</button></div>';
   if(!sample){$('replace').onclick=()=>$('file').click();$('editText').onclick=openPaste;$('clear').onclick=()=>{revision++;sample=true;profile=example;role='data';currentName='';$('status').textContent='';render();};}
   const options=sample?['data','software','design']:profile.likely.map(x=>x.id);
   const option=id=>'<option value="'+id+'">'+escape(roles[id][0])+'</option>';
   const others=Object.keys(roles).filter(id=>!options.includes(id));
   $('role').innerHTML=(!role?'<option value="">Choose a role</option>':'')+(sample?'<optgroup label="Sample profiles">'+options.map(option).join('')+'</optgroup>':(options.length?'<optgroup label="Suggested from your résumé">'+options.map(option).join('')+'</optgroup>':'')+'<optgroup label="Other directory roles">'+others.map(option).join('')+'</optgroup>');
   $('role').value=role;
-  $('matchIntro').textContent=sample?'Explore sample matches, or add your résumé to see your own.':profile.likely.length>1?'Several roles fit your résumé. Choose a focus to see relevant companies.':role?'Select a company to see its recruiting contacts and sources.':'No clear role match in this directory. Choose a role to explore it.';
-  matched=role?matchCompanies(profile,role):[];
-  $('count').textContent=matched.length+' '+(matched.length===1?'company':'companies');
-  $('results').innerHTML=matched.length?matched.map(({company:c,overlap,explanation},i)=>'<article class="company"><div class="companytop"><div class="monogram" aria-hidden="true" style="--color:'+c.color+'">'+c.mark+'</div><div><h3>'+escape(c.name)+'</h3><div class="meta">'+escape(c.industry)+'</div></div><span class="matchtype">'+(overlap.length?'Skill match':'Role match')+'</span></div><p>'+escape(explanation)+'</p><div class="cardfoot"><div class="chips">'+chips(overlap.length?overlap.slice(0,3):[roles[role][0]])+'</div><button class="contactbtn" data-company="'+i+'" aria-label="View contacts at '+escape(c.name)+'">'+icon('users')+'View contacts</button></div></article>').join(''):'<div class="empty"><h3>Choose a role to explore</h3><p>The directory covers '+Object.keys(roles).length+' role families. Select one above or add a résumé with more detail about your projects and experience.</p></div>';
+  $('matchIntro').textContent=sample?'Preview the ranking with a sample résumé, or upload your own.':'Ranked by skill and industry overlap. Change the role focus to explore other matches.';
+  $('matcheshead').textContent=sample?'Sample company ranking':'Your top companies';
+  matched=matchCompanies(profile,role,sample);
+  $('count').textContent=matched.length>10?'Top 10 of '+matched.length:matched.length+' '+(matched.length===1?'company':'companies');
+  $('results').innerHTML=matched.slice(0,10).map((fit,index)=>{
+    const {company,score,overlap,explanation,practice}=fit;
+    const subtitle=company.industry || company.location || 'Company overview';
+    return '<article class="company"><div class="companytop"><span class="rank-number" aria-label="Rank '+(index+1)+'">#'+(index+1)+'</span>'+
+      '<div class="rank-title"><h3>'+escape(company.name)+'</h3><div class="meta">'+escape(subtitle)+'</div></div>'+
+      '<span class="matchtype">'+(score===null?'Unscored':score+'% match')+'</span></div>'+
+      '<p>'+escape(explanation)+'</p>'+(score===null?'':'<div class="meta">'+scoreEvidence(fit)+'</div>')+
+      '<div class="cardfoot"><div class="chips">'+chips(overlap.slice(0,3))+'</div>'+
+      '<button class="contactbtn" data-company="'+index+'" aria-label="View contacts at '+escape(company.name)+'">'+icon('users')+'View contacts</button></div></article>';
+  }).join('') || '<div class="empty"><h3>No matching company evidence yet</h3><p>Try a role focus above or add details about your skills, projects, and industry experience.</p></div>';
+  companySearch.refreshCompatibility();
   icons();
 }
 function short(s,n){return s.length>n?s.slice(0,n-1)+'…':s;}
@@ -41,20 +52,23 @@ $('showSample').onclick=()=>show('Sample résumé','<p>These company matches use
 function sourceLink(url,text){return '<a class="source" href="'+escape(url)+'" target="_blank" rel="noopener noreferrer">'+icon('external-link')+escape(text)+'</a>';}
 const searchContacts=buildContactPanel({escape,icon,icons,sourceLink});
 function showContacts(index){
-  const {company:c,explanation,evidence}=matched[index];
+  const {company:c,explanation,overlap,practice}=matched[index];
+  const evidence=profile.lines.find(line=>overlap.some(term=>line.toLowerCase().includes(term.toLowerCase())));
   const contacts='<div class="modalgroup contact-group"><h3>People to contact</h3><div id="contactResults"></div></div>';
-  const reason='<div class="modalgroup"><h3>Why this company fits</h3><p>'+escape(explanation)+'</p>'+
+  const reason='<div class="modalgroup"><h3>Match evidence</h3><p>'+escape(explanation)+'</p>'+
+    (practice?'<p>Team focus · '+escape(practice.work)+'</p>':'')+
     (evidence?'<div class="kind">'+(sample?'From the sample résumé':'From your résumé')+'</div><blockquote class="quote">'+escape(short(evidence,250))+'</blockquote>':'')+
-    sourceLink(c.source,'Company career source')+'</div>';
-  show(c.name,'<div class="meta">'+escape(c.industry)+' · '+escape(c.location)+'</div>'+contacts+reason);
+    sourceLink(c.source || c.sources[0].url,practice?'Company career source':'Company overview source')+'</div>';
+  show(c.name,'<div class="meta">'+escape([c.industry,c.location].filter(Boolean).join(' · '))+'</div>'+contacts+reason);
   contactSearch=new AbortController();
-  searchContacts($('contactResults'),c,role,contactSearch.signal);
+  if(practice)searchContacts($('contactResults'),c,role,contactSearch.signal);
+  else companySearch.lookupContacts(c,$('contactResults'),contactSearch.signal);
 }
 $('results').onclick=e=>{const b=e.target.closest('[data-company]');if(b)showContacts(Number(b.dataset.company));};
 $('guide').onclick=()=>show('How RecruitFlow works',[
   ['file-text','Add your résumé','Choose a text-based PDF, DOCX, or TXT file, or paste its text. Your document is read in this tab and clears when you refresh.'],
-  ['compass','Choose a role','RecruitFlow finds skills and experience in your text and suggests role families. Companies are ranked by the number of relevant skills that overlap.'],
-  ['contact','Find a person to contact','Explore '+companies.length+' employers. View contacts searches public company pages for up to five people with published work emails, starting with recruiters. Each address links to its source.']
+  ['compass','Compare company matches','RecruitFlow compares recognized résumé terms with a company’s documented skills for your role, or with skills and industries mentioned in its overview. The percentage counts shared terms twice and divides by the total terms on both sides. More shared terms break ties. The score measures documented overlap.'],
+  ['contact','Find a person to contact','Open a company to see available recruiting contacts and their sources. Search by company also shows compatibility with the résumé currently in this tab.']
 ].map(([i,h,p])=>'<div class="step"><span class="sectionicon">'+icon(i)+'</span><div><h3>'+h+'</h3><p>'+p+'</p></div></div>').join(''));
 function apply(text,name){
   const next=analyze(text);
@@ -78,6 +92,6 @@ $('file').onchange=()=>upload($('file').files[0]);
 const drop=$('drop');
 for(const ev of ['dragenter','dragover','dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragenter'||ev==='dragover');});
 drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
+const companySearch=initCompanySearch({escape,icon,icons,sourceLink,getResume:()=>sample?null:{profile,role}});
 render();
-initCompanySearch({escape,icon,icons,sourceLink});
 

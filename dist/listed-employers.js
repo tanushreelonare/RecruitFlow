@@ -1,3 +1,12 @@
+export const verifiedCompanies=[
+  {id:'verified-vetic',name:'Vetic',industry:'Veterinary services',location:'India',website:'https://vetic.in/',
+    description:'Vetic operates a network of pet clinics in India. Its clinics offer veterinary consultations, vaccinations, diagnostic tests, surgery, emergency care, and grooming.',
+    sources:[{label:'Vetic services',url:'https://vetic.in/'},{label:'Clinic locations',url:'https://vetic.in/clinics-locator'},{label:'Careers',url:'https://vetic.in/careers'}]},
+  {id:'verified-digitide',name:'Digitide Solutions',industry:'IT and business process services',location:'India',website:'https://www.digitide.com/',
+    description:'Digitide helps companies run and modernize their operations. It offers AI and data services, IT consulting, and outsourced business processes, with software for HR, payroll, insurance, and customer service.',
+    sources:[{label:'Digitide overview',url:'https://www.digitide.com/about-us/'},{label:'Products and platforms',url:'https://www.digitide.com/products-and-platforms/'},{label:'Careers',url:'https://www.digitide.com/careers/'}]},
+];
+
 const employers = [
   ["Mind IT Systems","Delhi","https://www.minditsystems.com/","Builds custom software and helps businesses modernize their IT systems.","https://www.minditsystems.com/careers/","Careers"],
   ["Nethues Technologies","Delhi","https://www.nethues.com/","Develops websites, mobile apps, and e-commerce systems for clients.",null,null],

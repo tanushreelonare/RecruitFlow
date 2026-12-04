@@ -1,16 +1,7 @@
 import {companies} from '../dist/catalog.js';
 import {parse} from 'parse5';
 import {readPublicHomepage} from './discovery.js';
-import {listedEmployers} from './listed-employers.js';
-
-const verifiedCompanies=[
-  {id:'verified-vetic',name:'Vetic',industry:'Veterinary services',location:'India',website:'https://vetic.in/',
-    description:'Vetic operates a network of pet clinics in India. Its clinics offer veterinary consultations, vaccinations, diagnostic tests, surgery, emergency care, and grooming.',
-    sources:[{label:'Vetic services',url:'https://vetic.in/'},{label:'Clinic locations',url:'https://vetic.in/clinics-locator'},{label:'Careers',url:'https://vetic.in/careers'}]},
-  {id:'verified-digitide',name:'Digitide Solutions',industry:'IT and business process services',location:'India',website:'https://www.digitide.com/',
-    description:'Digitide helps companies run and modernize their operations. It offers AI and data services, IT consulting, and outsourced business processes, with software for HR, payroll, insurance, and customer service.',
-    sources:[{label:'Digitide overview',url:'https://www.digitide.com/about-us/'},{label:'Products and platforms',url:'https://www.digitide.com/products-and-platforms/'},{label:'Careers',url:'https://www.digitide.com/careers/'}]},
-];
+import {listedEmployers, verifiedCompanies} from '../dist/listed-employers.js';
 
 const official = {
   'Quantzig': ['Provides analytics consulting, including dashboards and tools that help businesses use their data.'],

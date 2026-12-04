@@ -1,4 +1,5 @@
 import {roles, aliases, companies} from './catalog.js';
+import {listedEmployers, verifiedCompanies} from './listed-employers.js';
 
 const escapeRegex = s => s.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
 const pattern = terms => new RegExp('(?:^|[^.\\p{L}\\p{N}])(?:' + terms.map(escapeRegex).join('|') + ')(?=$|[^\\p{L}\\p{N}])','iu');
@@ -19,23 +20,77 @@ export function analyze(raw) {
   const likely=ranked.filter(r=>r.score>=Math.min(2,ranked[0]?.score??2) || r.direct);
   const workLine=/\b(?:intern(?:ship)?|engineer|analyst|designer|manager|developer|assistant|associate|coordinator|led|built|designed|created|developed|managed|researched|analyzed|implemented|organised|organized|volunteered|taught|years? of experience)\b/i;
   const experience=lines.filter(l=>l.length>=14 && workLine.test(l)).slice(0,4);
-  return {skills,likely,experience,lines};
+  return {skills,likely,experience,lines,areas:detected(areaPatterns, text)};
 }
-export function matchCompanies(profile,role) {
-  const roleEvidence=profile.likely.find(r=>r.id===role);
-  return companies.filter(c=>c.practices[role]).map(company=>{
-    const p=company.practices[role];
-    const overlap=profile.skills.filter(s=>p.skills.includes(s));
-    const skills=overlap.length ? overlap : roleEvidence?.evidence??[];
-    let explanation='For your chosen role, this company works on '+p.work+'.';
-    if(overlap.length){
-      explanation='Your '+overlap.slice(0,2).join(' and ')+' experience fits the team’s work in '+p.work+'.';
-    }else if(roleEvidence){
-      const anchor=roleEvidence.direct||skills.slice(0,2).join(' and ');
-      explanation='Your résumé mentions '+anchor+'. This company has related '+roles[role][0].toLowerCase()+' work in '+p.work+'.';
-    }
-    const evidence=profile.lines.find(l=>skills.some(s=>skillPatterns.get(s).test(l)) && l.length>20) || profile.lines.find(l=>rolePatterns[role].test(l));
-    return {company,overlap,explanation,evidence};
-  }).sort((a,b)=>b.overlap.length-a.overlap.length);
+// Terms describing the work itself also support companies with only a business overview.
+const areas = {
+  'Software development': ['software developer', 'software engineer', 'software engineering', 'software development', 'business software', 'custom software', 'enterprise software'],
+  'Web development': ['web developer', 'web development', 'web applications', 'websites'],
+  'Mobile development': ['mobile apps', 'mobile applications', 'mobile developer', 'mobile development'],
+  'Data analytics': ['data analyst', 'data analysis', 'data analytics', 'business intelligence', 'analytics consulting'],
+  'Cloud systems': ['cloud', 'cloud computing', 'cloud infrastructure'],
+  'Machine learning': ['artificial intelligence', 'machine learning'],
+  'Digital marketing': ['digital marketing', 'search marketing', 'digital marketer'],
+  'Recruiting': ['recruiter', 'recruitment', 'recruiting', 'talent acquisition'],
+  'Finance': ['financial services', 'banking', 'financial analysis', 'financial analyst'],
+  'Payments': ['payment', 'payments', 'upi', 'payment processing'],
+  'Veterinary care': ['veterinary', 'veterinarian', 'veterinary care'],
+  'Cybersecurity': ['cybersecurity', 'cyber security', 'information security'],
+  'Telecommunications': ['telecom', 'telecommunications', 'telecommunication'],
+  'Electronics': ['electronics', 'semiconductor', 'semiconductors'],
+  'Manufacturing': ['manufacturing', 'industrial production'],
+  'E-commerce': ['e-commerce', 'ecommerce'],
+  'Healthcare': ['healthcare', 'health care'],
+  'Insurance': ['insurance'],
+  'Logistics': ['logistics', 'supply chain'],
+};
+const areaPatterns = new Map(Object.entries(areas).map(([term, aliases]) => [term, pattern([term, ...aliases])]));
+const termPatterns = new Map([...skillPatterns, ...areaPatterns].map(([term]) =>
+  [term, pattern([term, ...(aliases[term] || []), ...(areas[term] || [])])]));
+const detected = (patterns, text) => [...patterns].filter(([, regex]) => regex.test(text)).map(([term]) => term);
+const roleSkills = Object.fromEntries(Object.entries(roles).map(([id, role]) =>
+  [id, new Set([...role[2].split('|'), ...companies.flatMap(company => company.practices[id]?.skills || [])])]));
+const broaderDirectory = [...listedEmployers, ...verifiedCompanies];
+
+export function scoreCompany(profile, role, company) {
+  const directory = company.practices ? company : companies.find(entry => entry.name === company.directoryName);
+  const practice = directory?.practices[role];
+  const overview = [company.industry, company.description].filter(Boolean).join('. ');
+  const companyTerms = practice ? practice.skills : detected(termPatterns, overview);
+  const selectedSkills = [...profile.skills, ...profile.areas].filter(skill => !role || roleSkills[role]?.has(skill));
+  const resumeTerms = new Set(practice ? selectedSkills : [...selectedSkills, ...profile.areas]);
+  const overlap = companyTerms.filter(term => resumeTerms.has(term));
+  const basis = practice ? 'role profile' : 'company overview';
+  const score = companyTerms.length && resumeTerms.size
+    ? Math.round(200 * overlap.length / (companyTerms.length + resumeTerms.size)) : null;
+  let explanation;
+  if (!companyTerms.length) {
+    explanation = 'The ' + basis + ' lists too little skill or industry detail to score.';
+  } else if (!resumeTerms.size) {
+    explanation = 'There is too little recognized résumé evidence for this comparison.';
+  } else if (overlap.length) {
+    explanation = 'Your résumé and the ' + basis + ' both mention ' + overlap.slice(0, 4).join(', ') + '.';
+  } else {
+    explanation = 'The recognized terms in your résumé and the ' + basis + ' have no overlap.';
+  }
+  return {score, overlap, explanation, basis, resumeCount:resumeTerms.size, companyCount:companyTerms.length, practice};
+}
+
+export function scoreEvidence(fit) {
+  const count = fit.overlap.length;
+  const detail = count + ' shared ' + (count === 1 ? 'term' : 'terms') + ' · ' +
+    fit.resumeCount + ' résumé / ' + fit.companyCount + ' company';
+  return Math.min(fit.resumeCount, fit.companyCount) === 1 ? detail + ' · limited evidence' : detail;
+}
+
+export function matchCompanies(profile, role, sample = false) {
+  const directory = companies.filter(company => company.practices[role]);
+  const candidates = sample ? directory : [...directory, ...broaderDirectory];
+  return candidates.map(company => {
+    const fit = scoreCompany(profile, role, company);
+    return {company, ...fit};
+  }).filter(match => match.practice || match.overlap.length)
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.overlap.length - a.overlap.length ||
+      a.company.name.localeCompare(b.company.name));
 }
 

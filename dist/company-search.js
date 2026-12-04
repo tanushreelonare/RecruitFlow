@@ -1,7 +1,9 @@
 import {contactRows} from './contact-panel.js';
+import {scoreCompany,scoreEvidence} from './matcher.js';
+import {roles} from './catalog.js';
 
 export function initCompanySearch(helpers) {
-  const {icon,icons,escape,sourceLink}=helpers;
+  const {icon,icons,escape,sourceLink,getResume}=helpers;
   const byId=id=>document.getElementById(id);
   const modes=[byId('resumeMode'),byId('companyMode')];
   const views=[byId('resumeWorkspace'),byId('companyWorkspace')];
@@ -11,6 +13,24 @@ export function initCompanySearch(helpers) {
   const details=byId('companyDetails');
   const rows=contactRows(helpers);
   let searchRequest;
+  let displayedCompanies=[];
+
+  function refreshCompatibility() {
+    const resume=getResume();
+    for(const panel of details.querySelectorAll('[data-fit-index]')){
+      if(!resume){
+        panel.innerHTML='<h3>Résumé compatibility</h3><button type="button" class="link">Add your résumé to see your match</button>';
+        panel.querySelector('button').onclick=()=>{modes[0].click();byId('browse').focus();};
+        continue;
+      }
+      const fit=scoreCompany(resume.profile,resume.role,displayedCompanies[Number(panel.dataset.fitIndex)]);
+      const focus=roles[resume.role]?.[0] || 'All recognized skills';
+      panel.innerHTML='<h3>Résumé compatibility <span class="fit-score">'+
+        (fit.score===null?'Unscored':fit.score+'%')+'</span></h3><div class="meta">'+escape(focus)+' · '+escape(fit.basis)+'</div>'+
+        '<p>'+escape(fit.explanation)+'</p>'+
+        (fit.score===null?'':'<div class="meta">'+scoreEvidence(fit)+'</div>');
+    }
+  }
 
   for(const [index,button] of modes.entries()){
     button.onclick=()=>{
@@ -47,7 +67,7 @@ export function initCompanySearch(helpers) {
       '<div class="lookup-website">'+website+'</div><h3>What the company does</h3><p>'+
       escape(company.description||'An overview is unavailable from the company sources.')+'</p>'+
       '<div class="contact-source-links">'+company.sources.map(source=>sourceLink(source.url,source.label)).join('')+'</div>'+
-      '</section><section class="lookup-contacts" aria-label="Contacts at '+escape(company.name)+'">'+
+      '<div class="lookup-fit" data-fit-index="'+index+'"></div></section><section class="lookup-contacts" aria-label="Contacts at '+escape(company.name)+'">'+
       '<div class="lookup-results" aria-busy="true"><p class="lookup-muted">Waiting to check public sources…</p></div></section></div></article>';
   }
 
@@ -69,7 +89,9 @@ export function initCompanySearch(helpers) {
       }
       status.textContent=partial?'Some company sources are unavailable. Showing the matches found.':
         matches.length>1?matches.length+' matching companies':'';
+      displayedCompanies=matches;
       details.innerHTML=matches.map(overview).join('');
+      refreshCompatibility();
       details.hidden=false;
       icons(details);
       const panels=[...details.querySelectorAll('.lookup-results')];
@@ -154,5 +176,6 @@ export function initCompanySearch(helpers) {
     const retry=container.querySelector('[data-lookup-retry]');
     if(retry)retry.onclick=()=>lookupContacts(company,container,signal,true);
   }
+  return {refreshCompatibility,lookupContacts};
 }
 
