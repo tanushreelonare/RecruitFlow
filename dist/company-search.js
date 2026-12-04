@@ -192,7 +192,7 @@ export function initCompanySearch(helpers) {
     if(signal.aborted)return;
     container.setAttribute('aria-busy','false');
     container.innerHTML=contactMarkup(company,contacts);
-    rows.bind(container);
+    rows.bind(container,company);
     const retry=container.querySelector('[data-lookup-retry]');
     if(retry)retry.onclick=()=>lookupContacts(company,container,signal,true);
   }

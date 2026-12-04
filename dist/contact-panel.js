@@ -3,20 +3,24 @@ const fallback = company => ({
   shared: company.contacts.filter(c=>c.email&&!c.name),
   listed: company.contacts.filter(c=>c.name&&!c.email),
 });
-export function contactRows({escape,icon,icons,sourceLink}) {
+export function contactRows({escape,icon,icons,sourceLink,reach}) {
   function card(contact,defaultSource) {
     const source=contact.source||defaultSource;
     return '<section class="contactcard"><div class="kind">'+escape(contact.kind)+'</div>'+
       (contact.name?'<h4>'+escape(contact.name)+'</h4>':'')+
       (contact.role||contact.department?'<div class="meta">'+escape([contact.role,contact.department].filter(Boolean).join(' · '))+'</div>':'')+
       (contact.emailType==='personal-recruiting'?'<div class="meta">Personal-domain email for recruiting</div>':'')+
-      (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button></div>':'<p class="address-unavailable">No published work email</p>')+
+      (contact.email?'<div class="actions"><a class="email" href="mailto:'+escape(contact.email)+'">'+escape(contact.email)+'</a><button class="iconbtn" data-copy="'+escape(contact.email)+'" aria-label="Copy '+escape(contact.email)+'">'+icon('copy')+'</button>'+
+        '<button type="button" class="reach-btn" data-reach="'+escape(contact.email)+'" data-name="'+escape(contact.name || '')+'">'+icon('mail')+'Reach them</button></div>':'<p class="address-unavailable">No published work email</p>')+
       (contact.note?'<p>'+escape(contact.note)+'</p>':'')+
       '<div class="contact-source-links">'+(source?sourceLink(source,contact.sourceLabel||'View contact source'):'')+
       (contact.profile?sourceLink(contact.profile,'View professional profile'):'')+'</div></section>';
   }
-  function bind(target) {
+  function bind(target,company) {
     icons(target);
+    for(const button of target.querySelectorAll('[data-reach]')){
+      button.onclick=()=>reach(company,{email:button.dataset.reach,name:button.dataset.name});
+    }
     for(const button of target.querySelectorAll('[data-copy]')){
       button.onclick=async()=>{
         const message=target.querySelector('[data-contact-message]');
@@ -52,7 +56,7 @@ export function buildContactPanel(helpers) {
       (shared.length?'<h4 class="contact-subhead">Shared inboxes</h4>'+shared.map(card).join(''):'')+
       (state!=='loading'&&!people.length&&!shared.length&&!listed.length?sourceLink(company.source,'Visit company careers page'):'')+
       '<div class="meta" role="status" data-contact-message></div>';
-    rows.bind(target);
+    rows.bind(target,company);
   }
   return function search(target,company,role,signal){
     const stored=fallback(company);

@@ -3,12 +3,14 @@ import {analyze,matchCompanies,scoreEvidence,discoveryTerms,employerName} from '
 import {readResume} from './readers.js';
 import {buildContactPanel} from './contact-panel.js';
 import {initCompanySearch} from './company-search.js';
+import {createOutreach} from './outreach.js';
 const $=id=>document.getElementById(id);
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=name=>'<i aria-hidden="true" data-i="'+name+'"></i>';
 function icons(root=document){root.querySelectorAll('i[data-i]').forEach(i=>{i.style.setProperty('--icon','url("./assets/'+i.dataset.i+'.svg")');i.setAttribute('aria-hidden','true');});}
 const chips=skills=>skills.map(s=>'<span class="chip">'+escape(s)+'</span>').join('');
 let profile=null,role='',currentName='',matched=[],revision=0;
+let resumeFile=null;
 let contactSearch;
 let discoveryRequest;
 let webCompanies=[];
@@ -39,6 +41,7 @@ function render(){
   $('clear').onclick=()=>{
     revision++;
     profile=null;
+    resumeFile=null;
     role='';
     currentName='';
     $('status').textContent='';
@@ -114,7 +117,8 @@ $('retryDiscovery').onclick=discoverMatches;
 function short(s,n){return s.length>n?s.slice(0,n-1)+'…':s;}
 $('role').onchange=()=>{role=$('role').value;render();};
 function sourceLink(url,text){return '<a class="source" href="'+escape(url)+'" target="_blank" rel="noopener noreferrer">'+icon('external-link')+escape(text)+'</a>';}
-const searchContacts=buildContactPanel({escape,icon,icons,sourceLink});
+const reach=createOutreach({getResume:()=>profile?{profile,role,file:resumeFile}:null,show,escape});
+const searchContacts=buildContactPanel({escape,icon,icons,sourceLink,reach});
 function showContacts(index){
   const {company:c,explanation,overlap,practice}=matched[index];
   if(c.webDiscovered){companySearch.searchForEmployer(c);return;}
@@ -135,8 +139,9 @@ $('guide').onclick=()=>show('How RecruitFlow works',[
   ['compass','Compare company matches','RecruitFlow compares recognized résumé terms with a company’s documented skills for your role, its business overview, or employer recruiting pages found by LangSearch. The percentage counts shared terms twice and divides by the total terms on both sides. More shared terms break ties. The top ten reflect the sources found. Recruiting pages may describe past roles.'],
   ['contact','Find a person to contact','Open a company to see available recruiting contacts and their sources. Search by company also shows compatibility with the résumé currently in this tab.']
 ].map(([i,h,p])=>'<div class="step"><span class="sectionicon">'+icon(i)+'</span><div><h3>'+h+'</h3><p>'+p+'</p></div></div>').join(''));
-function apply(text,name){
+function apply(text,name,file){
   const next=analyze(text);
+  resumeFile=file ?? new File([text],'Resume.txt',{type:'text/plain'});
   profile=next;role=next.likely[0]?.id||'';currentName=name;
   $('status').textContent='';render();
 }
@@ -149,7 +154,7 @@ $('paste').onclick=openPaste;$('browse').onclick=()=>$('file').click();
 async function upload(file){
   if(!file)return;
   const id=++revision;$('status').textContent='Reading your résumé…';
-  try{const text=await readResume(file);if(id===revision)apply(text,file.name);}
+  try{const text=await readResume(file);if(id===revision)apply(text,file.name,file);}
   catch(e){if(id===revision)$('status').textContent=(e.message?.match(/^(Please |This |Choose |There |This Word)/)?e.message:'This file could not be read. Choose another document or paste your résumé text.');}
   finally{$('file').value='';}
 }
@@ -157,7 +162,7 @@ $('file').onchange=()=>upload($('file').files[0]);
 const drop=$('drop');
 for(const ev of ['dragenter','dragover','dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragenter'||ev==='dragover');});
 drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
-const companySearch=initCompanySearch({escape,icon,icons,sourceLink,getResume:()=>profile?{profile,role}:null,
+const companySearch=initCompanySearch({escape,icon,icons,sourceLink,reach,getResume:()=>profile?{profile,role}:null,
   getWebMatch:name=>matched.find(match=>match.company.webDiscovered&&employerName(match.company.name)===employerName(name))?.company});
 render();
 

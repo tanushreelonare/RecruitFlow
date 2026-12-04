@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "RecruitFlow Gmail drafts",
+  "version": "1.0.0",
+  "description": "Open a personalized Gmail draft and attach your résumé when you click Reach them in RecruitFlow.",
+  "permissions": ["scripting"],
+  "host_permissions": ["https://mail.google.com/*"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "content_scripts": [{
+    "matches": [
+      "https://roleatlas-career-workspace.luckyfern128.chatgpt.site/*",
+      "http://127.0.0.1/*",
+      "http://localhost/*"
+    ],
+    "js": ["bridge.js"],
+    "run_at": "document_idle"
+  }]
+}
